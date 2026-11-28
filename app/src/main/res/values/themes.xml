@@ -6,6 +6,5 @@
         <item name="android:statusBarColor">@color/eh_background</item>
         <item name="android:navigationBarColor">@color/eh_background</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:forceDarkAllowed">false</item>
     </style>
 </resources>
