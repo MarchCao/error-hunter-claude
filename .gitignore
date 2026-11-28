@@ -1,0 +1,22 @@
+# Build outputs
+build/
+*/build/
+.gradle/
+.idea/
+*.iml
+local.properties
+# Secrets and private data: never commit
+.env
+proxy/.env
+*.jks
+*.keystore
+!app/debug.keystore
+*.p12
+*.key
+# Real family data / textbook PDFs / real photos
+*.pdf
+private/
+real-data/
+proxy/data/
+__pycache__/
+.pytest_cache/

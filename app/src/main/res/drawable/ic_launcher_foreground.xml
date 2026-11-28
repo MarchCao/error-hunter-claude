@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自制图标：试卷 + 放大镜（蓝底在 background 层）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 试卷 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,24 h32 a4,4 0 0 1 4,4 v44 a4,4 0 0 1 -4,4 h-32 a4,4 0 0 1 -4,-4 v-44 a4,4 0 0 1 4,-4 z" />
+    <path
+        android:fillColor="#BFD2F8"
+        android:pathData="M32,33 h28 v3 h-28 z M32,41 h28 v3 h-28 z M32,49 h18 v3 h-18 z" />
+    <!-- 放大镜 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="5"
+        android:pathData="M58,58 m-11,0 a11,11 0 1 0 22,0 a11,11 0 1 0 -22,0" />
+    <path
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M66,66 L80,80" />
+</vector>

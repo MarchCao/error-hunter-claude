@@ -1,0 +1,479 @@
+{
+ "version": "math-g5-v1",
+ "subject": "math",
+ "grade": 5,
+ "curriculum_id": "sujiao",
+ "note": "Claude 依据 Seed 与五年级数学常识自建的候选知识树。origin: seed_anchor=设计书/Seed 明确；inferred_from_seed=按章节与页码范围推断，名称待核对；seed_candidate=Seed new_node_candidates；framework_unverified=下册框架，未核对。verified=false 的节点不得宣称已核对教材。",
+ "nodes": [
+  {
+   "id": "M_NUM",
+   "parent_id": null,
+   "name": "数与运算",
+   "order_no": 1,
+   "term": 0,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_ALG",
+   "parent_id": null,
+   "name": "用字母表示数",
+   "order_no": 2,
+   "term": 0,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_GEO",
+   "parent_id": null,
+   "name": "图形与几何",
+   "order_no": 3,
+   "term": 0,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_STAT",
+   "parent_id": null,
+   "name": "统计与概率",
+   "order_no": 4,
+   "term": 0,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_MUL",
+   "parent_id": "M_NUM",
+   "name": "小数乘法",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_MUL_01",
+   "parent_id": "M_MUL",
+   "name": "小数乘整数",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_anchor"
+  },
+  {
+   "id": "M_DEC_DIV",
+   "parent_id": "M_NUM",
+   "name": "小数除法",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_DEC_DIV_01",
+   "parent_id": "M_DEC_DIV",
+   "name": "小数除以整数",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_anchor"
+  },
+  {
+   "id": "M_DEC_DIV_02",
+   "parent_id": "M_DEC_DIV",
+   "name": "除数是小数的小数除法",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_anchor"
+  },
+  {
+   "id": "M_FACTOR",
+   "parent_id": "M_NUM",
+   "name": "因数与倍数",
+   "order_no": 3,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_FACTOR_01",
+   "parent_id": "M_FACTOR",
+   "name": "因数和倍数",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_FACTOR_02",
+   "parent_id": "M_FACTOR",
+   "name": "2、5、3的倍数的特征",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_FACTOR_04",
+   "parent_id": "M_FACTOR",
+   "name": "奇数和偶数",
+   "order_no": 3,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_FACTOR_03",
+   "parent_id": "M_FACTOR",
+   "name": "质数和合数",
+   "order_no": 4,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_FACTOR_COMMON_DIVISOR",
+   "parent_id": "M_FACTOR",
+   "name": "公因数与最大公因数",
+   "order_no": 5,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_FACTOR_COMMON_MULTIPLE",
+   "parent_id": "M_FACTOR",
+   "name": "公倍数与最小公倍数",
+   "order_no": 6,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_FRAC",
+   "parent_id": "M_NUM",
+   "name": "分数",
+   "order_no": 4,
+   "term": 2,
+   "is_leaf": false,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_FRAC_MEANING",
+   "parent_id": "M_FRAC",
+   "name": "分数的意义",
+   "order_no": 1,
+   "term": 2,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_FRAC_PROPERTY",
+   "parent_id": "M_FRAC",
+   "name": "分数的基本性质与约分通分",
+   "order_no": 2,
+   "term": 2,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_FRAC_ADD_SUB",
+   "parent_id": "M_FRAC",
+   "name": "分数加法和减法",
+   "order_no": 3,
+   "term": 2,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_EQ",
+   "parent_id": "M_ALG",
+   "name": "用字母表示数量关系",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_EQ_01",
+   "parent_id": "M_EQ",
+   "name": "用字母表示数",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_EQ_EQUALITY_PROPERTIES",
+   "parent_id": "M_EQ",
+   "name": "等式的性质",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_EQ_SIMPLE_EQUATION",
+   "parent_id": "M_EQ",
+   "name": "简易方程",
+   "order_no": 3,
+   "term": 2,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_MOVE",
+   "parent_id": "M_GEO",
+   "name": "图形的运动",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_MOVE_02",
+   "parent_id": "M_MOVE",
+   "name": "图形的平移",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_MOVE_01",
+   "parent_id": "M_MOVE",
+   "name": "图形的旋转",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_MOVE_AXIS_SYMMETRY",
+   "parent_id": "M_MOVE",
+   "name": "轴对称图形",
+   "order_no": 3,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_AREA",
+   "parent_id": "M_GEO",
+   "name": "多边形的面积",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_AREA_01",
+   "parent_id": "M_AREA",
+   "name": "平行四边形的面积",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_AREA_02",
+   "parent_id": "M_AREA",
+   "name": "三角形的面积",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_anchor"
+  },
+  {
+   "id": "M_AREA_03",
+   "parent_id": "M_AREA",
+   "name": "梯形的面积",
+   "order_no": 3,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_AREA_LARGE_UNITS",
+   "parent_id": "M_AREA",
+   "name": "公顷和平方千米",
+   "order_no": 4,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_AREA_04",
+   "parent_id": "M_AREA",
+   "name": "组合图形的面积",
+   "order_no": 5,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_anchor"
+  },
+  {
+   "id": "M_AREA_ESTIMATE",
+   "parent_id": "M_AREA",
+   "name": "面积的估计",
+   "order_no": 6,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_OBS",
+   "parent_id": "M_GEO",
+   "name": "观察物体",
+   "order_no": 3,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_OBS_02",
+   "parent_id": "M_OBS",
+   "name": "观察物体（三）",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "inferred_from_seed"
+  },
+  {
+   "id": "M_CIRCLE",
+   "parent_id": "M_GEO",
+   "name": "圆",
+   "order_no": 4,
+   "term": 2,
+   "is_leaf": false,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_CIRCLE_BASIC",
+   "parent_id": "M_CIRCLE",
+   "name": "圆的认识",
+   "order_no": 1,
+   "term": 2,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_CIRCLE_MEASURE",
+   "parent_id": "M_CIRCLE",
+   "name": "圆的周长和面积",
+   "order_no": 2,
+   "term": 2,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_BOX_SOLID",
+   "parent_id": "M_GEO",
+   "name": "长方体和正方体",
+   "order_no": 5,
+   "term": 2,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "framework_unverified"
+  },
+  {
+   "id": "M_STAT_TAB_BAR",
+   "parent_id": "M_STAT",
+   "name": "统计表与条形统计图",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_STAT_COMPOUND_TABLE",
+   "parent_id": "M_STAT_TAB_BAR",
+   "name": "复式统计表",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_STAT_COMPOUND_BAR",
+   "parent_id": "M_STAT_TAB_BAR",
+   "name": "复式条形统计图",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_candidate"
+  },
+  {
+   "id": "M_PROB",
+   "parent_id": "M_STAT",
+   "name": "可能性",
+   "order_no": 2,
+   "term": 1,
+   "is_leaf": false,
+   "verified": true,
+   "origin": "framework"
+  },
+  {
+   "id": "M_PROB_01",
+   "parent_id": "M_PROB",
+   "name": "可能性",
+   "order_no": 1,
+   "term": 1,
+   "is_leaf": true,
+   "verified": true,
+   "origin": "seed_anchor"
+  },
+  {
+   "id": "M_STAT_LINE_CHART",
+   "parent_id": "M_STAT",
+   "name": "折线统计图",
+   "order_no": 3,
+   "term": 2,
+   "is_leaf": true,
+   "verified": false,
+   "origin": "framework_unverified"
+  }
+ ]
+}

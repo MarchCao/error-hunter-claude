@@ -1,0 +1,49 @@
+{
+ "synthetic": true,
+ "description": "响应不是 JSON 对象",
+ "request": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "candidate_nodes": [
+   {
+    "id": "M_AREA_01",
+    "name": "平行四边形的面积"
+   },
+   {
+    "id": "M_AREA_02",
+    "name": "三角形的面积"
+   },
+   {
+    "id": "M_AREA_03",
+    "name": "梯形的面积"
+   },
+   {
+    "id": "M_AREA_04",
+    "name": "组合图形的面积"
+   },
+   {
+    "id": "M_DEC_DIV_01",
+    "name": "小数除以整数"
+   },
+   {
+    "id": "M_DEC_DIV_02",
+    "name": "除数是小数的小数除法"
+   },
+   {
+    "id": "M_MUL_01",
+    "name": "小数乘整数"
+   },
+   {
+    "id": "M_FACTOR_01",
+    "name": "因数和倍数"
+   },
+   {
+    "id": "M_PROB_01",
+    "name": "可能性"
+   }
+  ],
+  "allow_mock": false
+ },
+ "expect": "reject",
+ "rule": "not_json",
+ "response_raw": "<html>502 Bad Gateway</html>"
+}

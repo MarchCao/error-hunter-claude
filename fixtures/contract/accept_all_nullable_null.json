@@ -1,0 +1,86 @@
+{
+ "synthetic": true,
+ "description": "所有可空字段为 null，stem_text 为空串（需重拍）",
+ "request": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "candidate_nodes": [
+   {
+    "id": "M_AREA_01",
+    "name": "平行四边形的面积"
+   },
+   {
+    "id": "M_AREA_02",
+    "name": "三角形的面积"
+   },
+   {
+    "id": "M_AREA_03",
+    "name": "梯形的面积"
+   },
+   {
+    "id": "M_AREA_04",
+    "name": "组合图形的面积"
+   },
+   {
+    "id": "M_DEC_DIV_01",
+    "name": "小数除以整数"
+   },
+   {
+    "id": "M_DEC_DIV_02",
+    "name": "除数是小数的小数除法"
+   },
+   {
+    "id": "M_MUL_01",
+    "name": "小数乘整数"
+   },
+   {
+    "id": "M_FACTOR_01",
+    "name": "因数和倍数"
+   },
+   {
+    "id": "M_PROB_01",
+    "name": "可能性"
+   }
+  ],
+  "allow_mock": false
+ },
+ "expect": "accept",
+ "rule": "nullable_all_null",
+ "response": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "schema_version": 1,
+  "model": "qwen3-vl-plus",
+  "prompt_version": "analyze-v1",
+  "source": "real",
+  "provider": "dashscope",
+  "usage": {
+   "input_tokens": 1234,
+   "output_tokens": 456,
+   "estimated_cost_cny": 0.0123
+  },
+  "analysis": {
+   "stem_text": "",
+   "answer_type": "NUMERIC",
+   "needs_clean_image": false,
+   "original_answer": null,
+   "original_work": null,
+   "correct_answer": null,
+   "solution_steps": [],
+   "knowledge_candidates": [],
+   "primary_node_id": null,
+   "error_type": "UNKNOWN",
+   "evidence_status": "UNKNOWN",
+   "error_location": null,
+   "observed_error": null,
+   "possible_cause": null,
+   "correct_action": null,
+   "tip": null,
+   "student_summary": {
+    "where": null,
+    "why": null,
+    "next": null
+   },
+   "confidence": null,
+   "warnings": []
+  }
+ }
+}

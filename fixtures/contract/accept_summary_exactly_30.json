@@ -1,0 +1,91 @@
+{
+ "synthetic": true,
+ "description": "student_summary 与 tip 恰为 30 个字符",
+ "request": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "candidate_nodes": [
+   {
+    "id": "M_AREA_01",
+    "name": "平行四边形的面积"
+   },
+   {
+    "id": "M_AREA_02",
+    "name": "三角形的面积"
+   },
+   {
+    "id": "M_AREA_03",
+    "name": "梯形的面积"
+   },
+   {
+    "id": "M_AREA_04",
+    "name": "组合图形的面积"
+   },
+   {
+    "id": "M_DEC_DIV_01",
+    "name": "小数除以整数"
+   },
+   {
+    "id": "M_DEC_DIV_02",
+    "name": "除数是小数的小数除法"
+   },
+   {
+    "id": "M_MUL_01",
+    "name": "小数乘整数"
+   },
+   {
+    "id": "M_FACTOR_01",
+    "name": "因数和倍数"
+   },
+   {
+    "id": "M_PROB_01",
+    "name": "可能性"
+   }
+  ],
+  "allow_mock": false
+ },
+ "expect": "accept",
+ "rule": "length_boundary",
+ "response": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "schema_version": 1,
+  "model": "qwen3-vl-plus",
+  "prompt_version": "analyze-v1",
+  "source": "real",
+  "provider": "dashscope",
+  "usage": {
+   "input_tokens": 1234,
+   "output_tokens": 456,
+   "estimated_cost_cny": 0.0123
+  },
+  "analysis": {
+   "stem_text": "计算：3.6 ÷ 0.4",
+   "answer_type": "NUMERIC",
+   "needs_clean_image": false,
+   "original_answer": "0.9",
+   "original_work": "3.6 ÷ 4 = 0.9",
+   "correct_answer": "9",
+   "solution_steps": [
+    "被除数和除数同时乘10",
+    "36 ÷ 4 = 9"
+   ],
+   "knowledge_candidates": [
+    "M_DEC_DIV_02"
+   ],
+   "primary_node_id": "M_DEC_DIV_02",
+   "error_type": "RULE",
+   "evidence_status": "OBSERVED",
+   "error_location": "除数变为4的步骤",
+   "observed_error": "被除数仍为3.6，未同步扩大10倍",
+   "possible_cause": "可能未正确运用商不变规律",
+   "correct_action": "两个数同时扩大10倍，再计算",
+   "tip": "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
+   "student_summary": {
+    "where": "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
+    "why": "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
+    "next": "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十"
+   },
+   "confidence": 0.87,
+   "warnings": []
+  }
+ }
+}

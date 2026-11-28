@@ -1,0 +1,94 @@
+{
+ "synthetic": true,
+ "description": "合成 Q1：草坪小路（M_AREA_04），几何题需干净图",
+ "request": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "candidate_nodes": [
+   {
+    "id": "M_AREA_01",
+    "name": "平行四边形的面积"
+   },
+   {
+    "id": "M_AREA_02",
+    "name": "三角形的面积"
+   },
+   {
+    "id": "M_AREA_03",
+    "name": "梯形的面积"
+   },
+   {
+    "id": "M_AREA_04",
+    "name": "组合图形的面积"
+   },
+   {
+    "id": "M_DEC_DIV_01",
+    "name": "小数除以整数"
+   },
+   {
+    "id": "M_DEC_DIV_02",
+    "name": "除数是小数的小数除法"
+   },
+   {
+    "id": "M_MUL_01",
+    "name": "小数乘整数"
+   },
+   {
+    "id": "M_FACTOR_01",
+    "name": "因数和倍数"
+   },
+   {
+    "id": "M_PROB_01",
+    "name": "可能性"
+   }
+  ],
+  "allow_mock": false
+ },
+ "expect": "accept",
+ "rule": "ok",
+ "response": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "schema_version": 1,
+  "model": "qwen3-vl-plus",
+  "prompt_version": "analyze-v1",
+  "source": "real",
+  "provider": "dashscope",
+  "usage": {
+   "input_tokens": 1234,
+   "output_tokens": 456,
+   "estimated_cost_cny": 0.0123
+  },
+  "analysis": {
+   "stem_text": "长12m、宽8m的长方形草坪中间有一条1m宽的小路，小路与宽平行并贯穿草坪。草坪（不含小路）的面积是多少平方米？",
+   "answer_type": "NUMERIC",
+   "needs_clean_image": true,
+   "original_answer": "96平方米",
+   "original_work": "12×8=96（平方米）",
+   "correct_answer": "88平方米",
+   "solution_steps": [
+    "草坪和小路合起来是长方形：12×8=96（平方米）",
+    "小路与宽平行，长8米、宽1米：1×8=8（平方米）",
+    "草坪面积：96−8=88（平方米）"
+   ],
+   "knowledge_candidates": [
+    "M_AREA_04"
+   ],
+   "primary_node_id": "M_AREA_04",
+   "error_type": "PROCEDURE",
+   "evidence_status": "OBSERVED",
+   "error_location": "第一步直接用12×8",
+   "observed_error": "没有减去小路的面积",
+   "possible_cause": "可能没注意到题目中有一条小路",
+   "correct_action": "先算小路的面积，再从总面积里减去",
+   "tip": "先看图里有没有要扣掉的部分",
+   "student_summary": {
+    "where": "只算了整块长方形的面积",
+    "why": "可能没看到中间的小路",
+    "next": "先算小路，再用总面积减去"
+   },
+   "confidence": 0.86,
+   "warnings": [
+    "几何题：请核对干净题图"
+   ]
+  }
+ }
+}

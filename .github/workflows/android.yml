@@ -1,0 +1,67 @@
+name: android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  b01:
+    name: B01 build + unit tests + lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: assembleDebug / assembleDebugAndroidTest / testDebugUnitTest / lintDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug 2>&1 | tee gradle-b01.log
+
+      - name: 检查单测执行数非零
+        if: always()
+        shell: bash
+        run: bash scripts/check-test-count.sh app/build/test-results/testDebugUnitTest
+
+      - name: 组装候选 APK（版本化命名）
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse --short=8 HEAD)
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/error-hunter-claude-v0.2-${SHA}-debug.apk"
+          (cd dist && sha256sum *.apk | tee SHA256SUMS.txt)
+          keytool -printcert -jarfile "dist/error-hunter-claude-v0.2-${SHA}-debug.apk" | tee dist/signing-cert.txt || true
+          "$ANDROID_HOME"/build-tools/*/aapt2 dump badging "dist/error-hunter-claude-v0.2-${SHA}-debug.apk" | grep -E "^package:|application-label:" | tee dist/badging.txt || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apk-and-reports
+          if-no-files-found: warn
+          path: |
+            dist/
+            gradle-b01.log
+            app/build/test-results/
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.*
+            app/schemas/

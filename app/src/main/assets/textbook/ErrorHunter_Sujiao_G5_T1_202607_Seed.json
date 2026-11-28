@@ -1,0 +1,388 @@
+{
+  "schema_version": 1,
+  "seed_revision": 1,
+  "book_id": "math-g5-t1-sujiao-202607-isbn9787574325326",
+  "subject": "math",
+  "grade": 5,
+  "term": 1,
+  "publisher": "江苏凤凰教育出版社",
+  "edition": "2026年7月第1版第1次印刷",
+  "isbn": "9787574325326",
+  "pdf_sha256": "953dac7afe21822838ac66ae6dfdda058b5397c201d5b4b777f1b465ef85a392",
+  "pdf_size_bytes": 14862654,
+  "pdf_page_count": 140,
+  "toc_pdf_index": 6,
+  "first_body_page_index": 8,
+  "new_parent_candidates": [
+    {
+      "id": "M_STAT_TAB_BAR",
+      "name": "统计表与条形统计图"
+    }
+  ],
+  "new_node_candidates": [
+    {
+      "id": "M_MOVE_AXIS_SYMMETRY",
+      "parent_id": "M_MOVE",
+      "name": "轴对称图形"
+    },
+    {
+      "id": "M_STAT_COMPOUND_TABLE",
+      "parent_id": "M_STAT_TAB_BAR",
+      "name": "复式统计表"
+    },
+    {
+      "id": "M_STAT_COMPOUND_BAR",
+      "parent_id": "M_STAT_TAB_BAR",
+      "name": "复式条形统计图"
+    },
+    {
+      "id": "M_AREA_LARGE_UNITS",
+      "parent_id": "M_AREA",
+      "name": "公顷和平方千米"
+    },
+    {
+      "id": "M_AREA_ESTIMATE",
+      "parent_id": "M_AREA",
+      "name": "面积的估计"
+    },
+    {
+      "id": "M_FACTOR_COMMON_DIVISOR",
+      "parent_id": "M_FACTOR",
+      "name": "公因数与最大公因数"
+    },
+    {
+      "id": "M_FACTOR_COMMON_MULTIPLE",
+      "parent_id": "M_FACTOR",
+      "name": "公倍数与最小公倍数"
+    },
+    {
+      "id": "M_EQ_EQUALITY_PROPERTIES",
+      "parent_id": "M_EQ",
+      "name": "等式的性质"
+    }
+  ],
+  "chapters": [
+    {
+      "id": "U01",
+      "type": "unit",
+      "title": "图形的运动",
+      "printed_start": 1,
+      "printed_end": 13,
+      "pdf_index_start": 8,
+      "pdf_index_end": 20,
+      "links": [
+        {
+          "node_id": "M_MOVE_02",
+          "source": "manual_seed",
+          "printed_start": 2,
+          "printed_end": 3,
+          "pdf_index_start": 9,
+          "pdf_index_end": 10
+        },
+        {
+          "node_id": "M_MOVE_01",
+          "source": "manual_seed",
+          "printed_start": 4,
+          "printed_end": 6,
+          "pdf_index_start": 11,
+          "pdf_index_end": 13
+        },
+        {
+          "node_id": "M_MOVE_AXIS_SYMMETRY",
+          "source": "manual_seed",
+          "printed_start": 9,
+          "printed_end": 10,
+          "pdf_index_start": 16,
+          "pdf_index_end": 17
+        }
+      ]
+    },
+    {
+      "id": "P01",
+      "type": "activity",
+      "title": "图案的还原",
+      "printed_start": 14,
+      "printed_end": 16,
+      "pdf_index_start": 21,
+      "pdf_index_end": 23,
+      "links": []
+    },
+    {
+      "id": "U02",
+      "type": "unit",
+      "title": "统计表和条形统计图（二）",
+      "printed_start": 17,
+      "printed_end": 25,
+      "pdf_index_start": 24,
+      "pdf_index_end": 32,
+      "links": [
+        {
+          "node_id": "M_STAT_COMPOUND_TABLE",
+          "source": "manual_seed",
+          "printed_start": 18,
+          "printed_end": 19,
+          "pdf_index_start": 25,
+          "pdf_index_end": 26
+        },
+        {
+          "node_id": "M_STAT_COMPOUND_BAR",
+          "source": "manual_seed",
+          "printed_start": 20,
+          "printed_end": 21,
+          "pdf_index_start": 27,
+          "pdf_index_end": 28
+        }
+      ]
+    },
+    {
+      "id": "P02",
+      "type": "activity",
+      "title": "绿色出行",
+      "printed_start": 26,
+      "printed_end": 29,
+      "pdf_index_start": 33,
+      "pdf_index_end": 36,
+      "links": []
+    },
+    {
+      "id": "U03",
+      "type": "unit",
+      "title": "多边形的面积",
+      "printed_start": 30,
+      "printed_end": 50,
+      "pdf_index_start": 37,
+      "pdf_index_end": 57,
+      "links": [
+        {
+          "node_id": "M_AREA_01",
+          "source": "manual_seed",
+          "printed_start": 31,
+          "printed_end": 33,
+          "pdf_index_start": 38,
+          "pdf_index_end": 40
+        },
+        {
+          "node_id": "M_AREA_02",
+          "source": "manual_seed",
+          "printed_start": 33,
+          "printed_end": 34,
+          "pdf_index_start": 40,
+          "pdf_index_end": 41
+        },
+        {
+          "node_id": "M_AREA_03",
+          "source": "manual_seed",
+          "printed_start": 35,
+          "printed_end": 36,
+          "pdf_index_start": 42,
+          "pdf_index_end": 43
+        },
+        {
+          "node_id": "M_AREA_LARGE_UNITS",
+          "source": "manual_seed",
+          "printed_start": 40,
+          "printed_end": 41,
+          "pdf_index_start": 47,
+          "pdf_index_end": 48
+        },
+        {
+          "node_id": "M_AREA_04",
+          "source": "manual_seed",
+          "printed_start": 42,
+          "printed_end": 42,
+          "pdf_index_start": 49,
+          "pdf_index_end": 49
+        },
+        {
+          "node_id": "M_AREA_ESTIMATE",
+          "source": "manual_seed",
+          "printed_start": 43,
+          "printed_end": 44,
+          "pdf_index_start": 50,
+          "pdf_index_end": 51
+        }
+      ]
+    },
+    {
+      "id": "P03",
+      "type": "activity",
+      "title": "农田收入调查",
+      "printed_start": 51,
+      "printed_end": 54,
+      "pdf_index_start": 58,
+      "pdf_index_end": 61,
+      "links": []
+    },
+    {
+      "id": "U04",
+      "type": "unit",
+      "title": "小数乘法和除法（一）",
+      "printed_start": 55,
+      "printed_end": 64,
+      "pdf_index_start": 62,
+      "pdf_index_end": 71,
+      "links": [
+        {
+          "node_id": "M_MUL_01",
+          "source": "manual_seed",
+          "printed_start": 56,
+          "printed_end": 58,
+          "pdf_index_start": 63,
+          "pdf_index_end": 65
+        },
+        {
+          "node_id": "M_DEC_DIV_01",
+          "source": "manual_seed",
+          "printed_start": 60,
+          "printed_end": 62,
+          "pdf_index_start": 67,
+          "pdf_index_end": 69
+        }
+      ]
+    },
+    {
+      "id": "U05",
+      "type": "unit",
+      "title": "可能性",
+      "printed_start": 65,
+      "printed_end": 73,
+      "pdf_index_start": 72,
+      "pdf_index_end": 80,
+      "links": [
+        {
+          "node_id": "M_PROB_01",
+          "source": "manual_seed",
+          "printed_start": 66,
+          "printed_end": 70,
+          "pdf_index_start": 73,
+          "pdf_index_end": 77
+        }
+      ]
+    },
+    {
+      "id": "U06",
+      "type": "unit",
+      "title": "因数与倍数",
+      "printed_start": 74,
+      "printed_end": 95,
+      "pdf_index_start": 81,
+      "pdf_index_end": 102,
+      "links": [
+        {
+          "node_id": "M_FACTOR_01",
+          "source": "manual_seed",
+          "printed_start": 75,
+          "printed_end": 77,
+          "pdf_index_start": 82,
+          "pdf_index_end": 84
+        },
+        {
+          "node_id": "M_FACTOR_02",
+          "source": "manual_seed",
+          "printed_start": 77,
+          "printed_end": 80,
+          "pdf_index_start": 84,
+          "pdf_index_end": 87
+        },
+        {
+          "node_id": "M_FACTOR_04",
+          "source": "manual_seed",
+          "printed_start": 78,
+          "printed_end": 78,
+          "pdf_index_start": 85,
+          "pdf_index_end": 85
+        },
+        {
+          "node_id": "M_FACTOR_03",
+          "source": "manual_seed",
+          "printed_start": 83,
+          "printed_end": 84,
+          "pdf_index_start": 90,
+          "pdf_index_end": 91
+        },
+        {
+          "node_id": "M_FACTOR_COMMON_DIVISOR",
+          "source": "manual_seed",
+          "printed_start": 87,
+          "printed_end": 88,
+          "pdf_index_start": 94,
+          "pdf_index_end": 95
+        },
+        {
+          "node_id": "M_FACTOR_COMMON_MULTIPLE",
+          "source": "manual_seed",
+          "printed_start": 89,
+          "printed_end": 90,
+          "pdf_index_start": 96,
+          "pdf_index_end": 97
+        }
+      ]
+    },
+    {
+      "id": "U07",
+      "type": "unit",
+      "title": "用字母表示数量关系（一）",
+      "printed_start": 96,
+      "printed_end": 109,
+      "pdf_index_start": 103,
+      "pdf_index_end": 116,
+      "links": [
+        {
+          "node_id": "M_EQ_01",
+          "source": "manual_seed",
+          "printed_start": 97,
+          "printed_end": 100,
+          "pdf_index_start": 104,
+          "pdf_index_end": 107
+        },
+        {
+          "node_id": "M_EQ_EQUALITY_PROPERTIES",
+          "source": "manual_seed",
+          "printed_start": 106,
+          "printed_end": 107,
+          "pdf_index_start": 113,
+          "pdf_index_end": 114
+        }
+      ]
+    },
+    {
+      "id": "P04",
+      "type": "activity",
+      "title": "钉子板上的多边形",
+      "printed_start": 110,
+      "printed_end": 111,
+      "pdf_index_start": 117,
+      "pdf_index_end": 118,
+      "links": []
+    },
+    {
+      "id": "U08",
+      "type": "unit",
+      "title": "观察物体（三）",
+      "printed_start": 112,
+      "printed_end": 118,
+      "pdf_index_start": 119,
+      "pdf_index_end": 125,
+      "links": [
+        {
+          "node_id": "M_OBS_02",
+          "source": "manual_seed",
+          "printed_start": 113,
+          "printed_end": 115,
+          "pdf_index_start": 120,
+          "pdf_index_end": 122
+        }
+      ]
+    },
+    {
+      "id": "R01",
+      "type": "review",
+      "title": "期末复习",
+      "printed_start": 119,
+      "printed_end": 125,
+      "pdf_index_start": 126,
+      "pdf_index_end": 132,
+      "links": []
+    }
+  ]
+}

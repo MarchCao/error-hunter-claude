@@ -1,0 +1,91 @@
+{
+ "synthetic": true,
+ "description": "合成 Q3：三角形面积单位换算（M_AREA_02）",
+ "request": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "candidate_nodes": [
+   {
+    "id": "M_AREA_01",
+    "name": "平行四边形的面积"
+   },
+   {
+    "id": "M_AREA_02",
+    "name": "三角形的面积"
+   },
+   {
+    "id": "M_AREA_03",
+    "name": "梯形的面积"
+   },
+   {
+    "id": "M_AREA_04",
+    "name": "组合图形的面积"
+   },
+   {
+    "id": "M_DEC_DIV_01",
+    "name": "小数除以整数"
+   },
+   {
+    "id": "M_DEC_DIV_02",
+    "name": "除数是小数的小数除法"
+   },
+   {
+    "id": "M_MUL_01",
+    "name": "小数乘整数"
+   },
+   {
+    "id": "M_FACTOR_01",
+    "name": "因数和倍数"
+   },
+   {
+    "id": "M_PROB_01",
+    "name": "可能性"
+   }
+  ],
+  "allow_mock": false
+ },
+ "expect": "accept",
+ "rule": "ok",
+ "response": {
+  "request_id": "11111111-1111-4111-8111-111111111111",
+  "schema_version": 1,
+  "model": "qwen3-vl-plus",
+  "prompt_version": "analyze-v1",
+  "source": "real",
+  "provider": "dashscope",
+  "usage": {
+   "input_tokens": 1234,
+   "output_tokens": 456,
+   "estimated_cost_cny": 0.0123
+  },
+  "analysis": {
+   "stem_text": "一个三角形的底是6dm，高是4dm。它的面积是多少平方米？",
+   "answer_type": "NUMERIC",
+   "needs_clean_image": false,
+   "original_answer": "12dm²=1.2m²",
+   "original_work": "6×4÷2=12（dm²），12dm²=1.2m²",
+   "correct_answer": "0.12平方米",
+   "solution_steps": [
+    "6×4÷2=12（dm²）",
+    "1m²=100dm²，所以12dm²=12÷100=0.12（m²）"
+   ],
+   "knowledge_candidates": [
+    "M_AREA_02"
+   ],
+   "primary_node_id": "M_AREA_02",
+   "error_type": "UNIT",
+   "evidence_status": "OBSERVED",
+   "error_location": "平方分米换成平方米的一步",
+   "observed_error": "把12dm²换成了1.2m²",
+   "possible_cause": "可能把1平方米当成10平方分米",
+   "correct_action": "记住平方米和平方分米之间的进率是100",
+   "tip": "面积单位的进率是100",
+   "student_summary": {
+    "where": "面积算对了，单位换算错了",
+    "why": "可能把进率当成了10",
+    "next": "平方米换平方分米用100"
+   },
+   "confidence": 0.9,
+   "warnings": []
+  }
+ }
+}
