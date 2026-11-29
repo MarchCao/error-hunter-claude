@@ -52,36 +52,32 @@ jobs:
           fi
           ls "$ANDROID_HOME/build-tools/"
 
-      - name: assembleDebug / assembleDebugAndroidTest / testDebugUnitTest / lintDebug
+      - name: assembleDebug / assembleDebugAndroidTest / lintDebug
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug 2>&1 | tee gradle-b01.log
+          ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest lintDebug 2>&1 | tee gradle-b01.log
+
+      # 独立成一步并 always()：单测失败不应掩盖 APK/模拟器证据，但整个 job 仍然失败。
+      - name: testDebugUnitTest（纯 JVM + Robolectric）
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest 2>&1 | tee gradle-b01-test.log
 
       - name: 单测执行数（纯 JVM 与 Robolectric 分开记录）
         if: always()
         shell: bash
         run: |
           mkdir -p evidence
-          python3 scripts/summarize-junit.py app/build/test-results/testDebugUnitTest evidence/unit-tests.txt ClosedLoopRepositoryTest
+          python3 scripts/summarize-junit.py app/build/test-results/testDebugUnitTest evidence/unit-tests.txt ClosedLoopRepositoryTest EntryViewModelSaveFailureTest
 
-      - name: Room 导出的 schema 必须已提交且无漂移
-        shell: bash
-        env:
-          # TEMP：首次导出 schema 的那一次运行设为 "0"（只报告不失败），schema 提交后立即改回 "1"。
-          SCHEMA_STRICT: "0"
-        run: |
-          set -euo pipefail
-          ls -l app/schemas/*/ 
-          if [ -n "$(git status --porcelain -- app/schemas)" ]; then
-            git status --short -- app/schemas
-            git diff -- app/schemas | head -80
-            echo "::error::app/schemas 与构建导出的不一致（未提交或有漂移）。请把构建产出的 schema 提交进仓库。"
-            [ "${SCHEMA_STRICT:-1}" = "1" ] && exit 1
-            echo "SCHEMA_STRICT=0：本次只报告，不判失败"
-          fi
+      - name: verify-apk.sh 回归测试（真实 badging package 行）
+        run: bash scripts/test-verify-apk.sh
 
       - name: 组装交付物并验签（同一个 APK：SHA-256 + apksigner + 包名/版本）
+        if: always() && hashFiles('app/build/outputs/apk/debug/app-debug.apk') != '' && hashFiles('app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk') != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -109,10 +105,26 @@ jobs:
             dist/
             evidence/
             gradle-b01.log
+            gradle-b01-test.log
             app/build/test-results/
             app/build/reports/tests/
             app/build/reports/lint-results-debug.*
             app/schemas/
+
+      # 放在上传之后：schema 漂移同样让 job 失败，但不会让 APK/模拟器证据丢失。
+      - name: Room 导出的 schema 必须已提交且无漂移
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l app/schemas/*/
+          if [ -n "$(git status --porcelain -- app/schemas)" ]; then
+            git status --short -- app/schemas
+            echo "::group::构建导出的 schema（可直接从日志取出并提交）"
+            for f in app/schemas/*/*.json; do echo "=== $f"; cat "$f"; echo; done
+            echo "::endgroup::"
+            echo "::error::app/schemas 与构建导出的不一致（未提交或有漂移）。请把构建产出的 schema 提交进仓库。"
+            exit 1
+          fi
 
   release-policy:
     name: 签名策略：公开测试密钥不能签正式版
@@ -193,6 +205,7 @@ jobs:
   emulator:
     name: 模拟器：设备测试 + 杀进程重启
     needs: build
+    if: ${{ always() && needs.build.outputs.sha != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:

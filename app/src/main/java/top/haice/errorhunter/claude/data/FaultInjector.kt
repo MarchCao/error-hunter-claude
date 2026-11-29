@@ -5,6 +5,8 @@ enum class FaultPoint {
     AFTER_QUESTION_UPDATED,
     AFTER_ERROR_CARD_WRITTEN,
     AFTER_REVIEW_STATE_WRITTEN,
+    /** saveDraft 事务内、所有写入之后：用于验证草稿保存失败时整体回滚且界面不会继续确认旧草稿。 */
+    DURING_DRAFT_SAVE,
 }
 
 /**

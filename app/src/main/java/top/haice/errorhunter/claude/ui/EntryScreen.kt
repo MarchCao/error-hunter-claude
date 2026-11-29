@@ -196,6 +196,14 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             )
         }
         ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("entry_message")) }
+        if (ui.leaveBlocked) {
+            Text(
+                "草稿还没有保存成功，现在离开会丢失刚才的修改。",
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("entry_leave_blocked"),
+            )
+            TextButton(onClick = onBack, modifier = Modifier.testTag("entry_leave_unsaved")) { Text("不保存，直接离开") }
+        }
 
         Button(
             onClick = { vm.confirm() }, enabled = canConfirm,

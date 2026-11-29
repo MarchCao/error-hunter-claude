@@ -240,6 +240,7 @@ class ErrorRepository(
                     confidence = null, confirmedAt = null, model = null, promptVersion = null,
                 ),
             )
+            faults.check(FaultPoint.DURING_DRAFT_SAVE)
             DraftSaveResult.Saved(q.id, target, q.revision)
         }
     }

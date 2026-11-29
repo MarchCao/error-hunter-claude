@@ -33,6 +33,8 @@ data class EntryUiState(
     val confirmedId: String? = null,
     val confirmedNo: Int? = null,
     val discarded: Boolean = false,
+    /** 离开前保存失败：不能直接退出（会丢修改），界面提示并给出明确的“不保存离开”选项。 */
+    val leaveBlocked: Boolean = false,
 )
 
 /**
@@ -77,7 +79,7 @@ class EntryViewModel(
 
     fun onFormChanged(form: DraftInput) {
         latest = form
-        _ui.update { it.copy(saveState = SaveState.Saving, message = null) }
+        _ui.update { it.copy(saveState = SaveState.Saving, message = null, leaveBlocked = false) }
         pending?.cancel()
         pending = viewModelScope.launch {
             delay(SAVE_DEBOUNCE_MS)
@@ -85,38 +87,58 @@ class EntryViewModel(
         }
     }
 
-    /** 离开页面（返回/切后台）前调用：先落库再执行 [onDone]。 */
+    /** 离开页面（返回/切后台）前调用：先落库，**成功**才执行 [onDone]；失败则留在页面并提示。 */
     fun flushThen(onDone: () -> Unit) {
         viewModelScope.launch {
             pending?.cancel()
-            if (!_ui.value.loading) flush()
-            onDone()
+            val ok = _ui.value.loading || flush()
+            if (ok) onDone() else _ui.update { it.copy(leaveBlocked = true) }
         }
     }
 
-    private suspend fun flush() = mutex.withLock {
+    /** 把最新表单写入数据库；返回 true = 数据库里的草稿已经是最新内容（或本来就没有可保存的内容）。 */
+    private suspend fun flush(): Boolean = mutex.withLock {
+        var done: Boolean? = null
+        while (done == null) done = saveOnce()
+        done == true
+    }
+
+    /** true=已保存；false=失败；null=保存期间表单又变了，需要再存一次。 */
+    private suspend fun saveOnce(): Boolean? {
         val s = _ui.value
-        if (s.confirmedId != null || s.discarded) return@withLock
+        if (s.confirmedId != null || s.discarded) return true
         val form = latest
-        try {
+        return try {
             when (val r = repo.saveDraft(childId, s.draftId, form)) {
                 is DraftSaveResult.Saved -> {
                     val blockers = repo.confirmBlockers(r.questionId)
+                    val current = latest == form
                     _ui.update {
                         it.copy(
                             draftId = r.questionId, status = r.status, blockers = blockers,
-                            saveState = if (latest == form) SaveState.Saved else SaveState.Saving,
+                            saveState = if (current) SaveState.Saved else SaveState.Saving,
                         )
                     }
+                    if (current) true else null
                 }
-                is DraftSaveResult.AlreadyConfirmed -> _ui.update { it.copy(confirmedId = r.questionId) }
-                DraftSaveResult.NothingToSave -> _ui.update { it.copy(saveState = SaveState.Idle) }
-                DraftSaveResult.NoChild -> _ui.update { it.copy(saveState = SaveState.Failed, message = "还没有建档，草稿没有保存。") }
+                is DraftSaveResult.AlreadyConfirmed -> {
+                    _ui.update { it.copy(confirmedId = r.questionId) }
+                    true
+                }
+                DraftSaveResult.NothingToSave -> {
+                    _ui.update { it.copy(saveState = SaveState.Idle) }
+                    true
+                }
+                DraftSaveResult.NoChild -> {
+                    _ui.update { it.copy(saveState = SaveState.Failed, message = "还没有建档，草稿没有保存。") }
+                    false
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             _ui.update { it.copy(saveState = SaveState.Failed, message = "草稿保存失败：${e.message}") }
+            false
         }
     }
 
@@ -125,7 +147,11 @@ class EntryViewModel(
         _ui.update { it.copy(confirming = true, message = null) }
         viewModelScope.launch {
             pending?.cancel()
-            flush()
+            // 保存失败时绝不确认：数据库里的是旧草稿，确认它会让家长以为改动已入库。
+            if (!flush()) {
+                _ui.update { it.copy(confirming = false) }
+                return@launch
+            }
             val id = _ui.value.draftId
             if (id == null) {
                 _ui.update { it.copy(confirming = false, message = "还没有可确认的草稿。") }

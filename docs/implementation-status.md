@@ -5,12 +5,25 @@
 ## 阶段状态
 | 阶段 | 状态 | 证据 |
 |---|---|---|
-| C0 环境与骨架 | 完成 | CI run 46199573442：assembleDebug / assembleDebugAndroidTest / testDebugUnitTest / lintDebug 全部成功；`docs/evidence/C0-environment.txt` |
-| C1 离线最小闭环 | **进行中（仅领域层完成）** | 领域逻辑 + 50 个单测通过（CI 与本地一致）。**尚未实现**：手工录题/草稿/确认界面、Room 完整数据模型、知识树界面、错题库、学生版 PDF |
-| C2 千问接入 | 未开始 | 代理服务因子任务被限额中断，仅有配置模块（`proxy/ehproxy/config.py`，已作为 WIP 提交），无接口、无测试，不可部署 |
+| C0 环境与骨架 | 完成 | CI run 46199573442；`docs/evidence/C0-environment.txt` |
+| C1 离线最小闭环 | **进行中，未完成** | 代码已提交（PR #1，draft）。CI run 46260432214（基准 a880f4ee）：主程序与仪器测试编译成功，纯 JVM 58/58 通过；**Robolectric 17 项全部失败（MavenArtifactFetcher 取依赖，`IOException at HttpURLConnection`，具体 URL/HTTP 状态未记录）；模拟器未执行**；release 构建成功。C1 仍缺：干净题图、学生版 PDF，且闭环尚未在模拟器上跑通 |
+| C2 千问接入 | 未开始 | 代理服务仅有配置模块（WIP，无接口、无测试，不可部署） |
 | C3 复习与打印 | 部分 | 复习状态机与每日队列已实现并测试；界面、纸质批次、PDF 未实现 |
 | C4 教材与备份 | 部分 | 教材种子加载/校验已实现并测试；PDF 阅读、加密备份未实现 |
 | C5 QA | 未开始 | |
+
+## 测试分层（没跑的写“未跑”）
+| 层 | 状态 |
+|---|---|
+| 纯 JVM 单测 | run 46260432214：58/58 通过 |
+| Robolectric（JVM 上模拟 Android，不是真机） | run 46260432214：17 项全失败（依赖获取）；本轮已指定 `robolectric.dependency.repo.url` 并开启日志，**待新 run 验证** |
+| 模拟器设备测试 / 杀进程重启 | 未跑（前置 job 失败被跳过）；本轮已让其不依赖单测结果也能运行，**待新 run** |
+| verify-apk.sh 回归测试 | 本地已通过（假 aapt2/apksigner + 真实 package 行）；CI 待验证。这不是对真实 apksigner 输出格式的测试 |
+
+## 本轮修复（commit 见 PR #1）
+- verify-apk.sh：包名/版本只在 `package:` 行按完整属性名提取（原写法贪婪匹配，误取 `compileSdkVersionCodename='15'`）；完整 badging 写入证据目录。夹具里只有 CI 日志中的**真实 package 行**，完整 badging 此前未保存，所以没有更多真实输出可收录。
+- EntryViewModel：保存失败时不确认旧草稿、不静默退出（显示提示 + “不保存，直接离开”）；新增回归测试 `EntryViewModelSaveFailureTest`（Robolectric + 设备各跑一次，**待 CI**）。
+- Room schema：**未能提交**——artifact 下载被沙箱代理拦截（blob 主机不在允许列表）。已让 CI 在 schema 漂移时把 JSON 打印进日志并保持严格失败（`SCHEMA_STRICT` 临时开关已删除）；需要从日志取出后提交。
 
 ## 已验证（有测试证据）
 - 知识树：47 节点 / 32 叶；坏资产（重复 ID、缺父节点、环、叶标记不一致、类型错误）被拒绝。
@@ -21,7 +34,7 @@
 - 主题对比度：所有文字/背景组合 ≥ 4.5:1。
 
 ## 未验证 / 已知局限
-- 没有任何真机或模拟器运行证据（无 KVM；CI 上也未配置模拟器）。APK 能构建，但**没有在设备上安装和运行过**。
+- 没有任何真机或模拟器运行证据：APK 能构建，但**没有在设备上安装和运行过**（模拟器 job 已配置，尚未执行）。
 - 真实千问集成：BLOCKED_CREDENTIAL（没有 DASHSCOPE_API_KEY，也没有真实脱敏题）。
 - 契约 fixtures 是合成样例，由同一作者按同一契约编写；代理侧（Python）尚未用它们独立验证。
 - 知识树中 20 个节点 `verified=false`：名称由 Seed 页码范围推断（如 M_MOVE_01/02、M_FACTOR_01~04、M_AREA_01/03）或为下册框架，需对照教材核对。

@@ -59,9 +59,16 @@ if [ -n "$EXP_SHA" ] && [ "$EXP_SHA" != "$SHA" ]; then fail "SHA-256 与期望�
 BADGING="$("$AAPT2" dump badging "$APK")" || fail "aapt2 dump badging 失败"
 PKG_LINE="$(printf '%s\n' "$BADGING" | grep -m1 '^package:')" || fail "badging 里没有 package 行"
 say "$PKG_LINE"
-GOT_PKG="$(printf '%s' "$PKG_LINE" | sed -E "s/.*name='([^']*)'.*/\1/")"
-GOT_VC="$(printf '%s' "$PKG_LINE" | sed -E "s/.*versionCode='([^']*)'.*/\1/")"
-GOT_VN="$(printf '%s' "$PKG_LINE" | sed -E "s/.*versionName='([^']*)'.*/\1/")"
+# 只在以 "package: " 开头的那一行里按「完整属性名」取值；属性名前必须是行首的 "package: " 或空格，
+# 因此 platformBuildVersionName / compileSdkVersionCodename 之类以 name=/Name= 结尾的属性不会被误匹配。
+pkg_attr() {
+  printf '%s\n' "$PKG_LINE" | grep -oE "(^package: | )$1='[^']*'" | head -1 | sed -E "s/^.*$1='([^']*)'.*$/\1/"
+}
+printf '%s\n' "$BADGING" > "$OUT/badging-$KIND.txt"
+GOT_PKG="$(pkg_attr name)"
+GOT_VC="$(pkg_attr versionCode)"
+GOT_VN="$(pkg_attr versionName)"
+[ -n "$GOT_PKG" ] && [ -n "$GOT_VC" ] && [ -n "$GOT_VN" ] || fail "无法从 package 行解析包名/版本：$PKG_LINE"
 [ "$GOT_PKG" = "$EXP_PKG" ] || fail "包名不一致：期望 $EXP_PKG，实际 $GOT_PKG"
 [ "$GOT_VC" = "$EXP_VC" ] || fail "versionCode 不一致：期望 $EXP_VC，实际 $GOT_VC"
 [ "$GOT_VN" = "$EXP_VN" ] || fail "versionName 不一致：期望 $EXP_VN，实际 $GOT_VN"

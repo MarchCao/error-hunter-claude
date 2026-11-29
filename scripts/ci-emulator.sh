@@ -82,7 +82,7 @@ PY
 PKGDOT="top.haice.errorhunter.claude"
 
 # 1) 设备上的仓库层测试（同一份源码也在 JVM 上由 Robolectric 跑过，两处结果分开记录）+ Compose 端到端
-run_suite device-repository "$PKGDOT.data.ClosedLoopRepositoryTest" || die "设备仓库层测试未通过"
+run_suite device-repository "$PKGDOT.data.ClosedLoopRepositoryTest,$PKGDOT.ui.EntryViewModelSaveFailureTest" || die "设备仓库层测试未通过"
 run_suite device-e2e "$PKGDOT.ClosedLoopE2ETest" || die "设备端到端测试未通过"
 
 # 2) 杀进程重启（不清数据）：phaseA → force-stop → 查盘上数据库 → 真实启动 → force-stop → phaseB
