@@ -1,0 +1,129 @@
+package top.haice.errorhunter.claude.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.map
+import top.haice.errorhunter.claude.AppContainer
+import top.haice.errorhunter.claude.data.QuestionDetail
+import top.haice.errorhunter.claude.data.sourceEnum
+import top.haice.errorhunter.claude.data.statusEnum
+import top.haice.errorhunter.claude.data.toDomain
+import top.haice.errorhunter.claude.domain.ErrorType
+import top.haice.errorhunter.claude.domain.Labels
+import top.haice.errorhunter.claude.domain.PracticeKind
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+
+private sealed interface DetailState {
+    data object Loading : DetailState
+    data class Loaded(val detail: QuestionDetail?) : DetailState
+}
+
+@Composable
+fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit) {
+    val flow = remember(container, questionId) {
+        container.repository.observeDetail(questionId).map<QuestionDetail?, DetailState> { DetailState.Loaded(it) }
+    }
+    val state by flow.collectAsState(initial = DetailState.Loading)
+    val today = container.clock.today()
+    val zone = container.clock.zone
+    val stamp = remember(zone) { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(zone) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack, modifier = Modifier.testTag("detail_back")) { Text("‹ 返回") }
+        }
+        when (val s = state) {
+            DetailState.Loading -> CircularProgressIndicator()
+            is DetailState.Loaded -> {
+                val d = s.detail
+                if (d == null) {
+                    Text("找不到这道题。", modifier = Modifier.testTag("detail_missing"))
+                    return@Column
+                }
+                val q = d.question
+                Text(
+                    "第 ${q.displayNo ?: "?"} 题",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.testTag("detail_no"),
+                )
+                Text(
+                    "${Labels.questionStatus(q.statusEnum())} · ${Labels.source(q.sourceEnum())}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("detail_status"),
+                )
+                SectionCard(title = "题目") {
+                    Text(q.stemText.ifBlank { "（无题面）" }, modifier = Modifier.testTag("detail_stem"))
+                    LabeledValue("正确答案", q.correctAnswer, tag = "detail_answer")
+                    LabeledValue("孩子当时的答案", d.attempt?.originalAnswer, tag = "detail_child_answer")
+                }
+                SectionCard(title = "知识点") {
+                    Text(
+                        d.nodePath.joinToString(" › ").ifEmpty { "未选择" },
+                        modifier = Modifier.testTag("detail_node"),
+                    )
+                }
+                SectionCard(title = "错点卡（家长手工填写）") {
+                    val type = d.errorCard?.errorType?.let { runCatching { ErrorType.valueOf(it) }.getOrNull() }
+                    LabeledValue("错误类型", type?.label, tag = "detail_error_type")
+                    LabeledValue("错在哪里", d.errorCard?.observedError, tag = "detail_error_note")
+                    Text(
+                        "这张卡片来自家长手工录入，不是 AI 分析结果。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                SectionCard(title = "复习计划") {
+                    val r = d.review?.toDomain()
+                    if (r == null) {
+                        Text("还没有复习计划。", modifier = Modifier.testTag("detail_no_review"))
+                    } else {
+                        Text(
+                            "下次复习：" + Labels.nextReview(r.nextReviewDate, today, r.status),
+                            modifier = Modifier.testTag("detail_next_review"),
+                        )
+                        Text("进度：${Labels.stage(r.stage)} · ${Labels.reviewStatus(r.status)}", modifier = Modifier.testTag("detail_stage"))
+                        Text(
+                            "每日复习功能将在后续版本提供；现在只是登记了计划日期。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                SectionCard(title = "记录") {
+                    if (d.history.isEmpty()) {
+                        Text("暂无记录。")
+                    } else {
+                        d.history.forEachIndexed { i, h ->
+                            val kind = runCatching { PracticeKind.valueOf(h.practiceKind) }.getOrDefault(PracticeKind.FREE)
+                            Text(
+                                stamp.format(Instant.ofEpochMilli(h.reviewedAt)) + "　" + Labels.history(kind, h.result),
+                                modifier = Modifier.testTag("detail_history_$i"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

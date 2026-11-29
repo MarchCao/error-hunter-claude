@@ -1,0 +1,17 @@
+package top.haice.errorhunter.claude
+
+import android.content.Context
+import top.haice.errorhunter.claude.data.ErrorRepository
+import top.haice.errorhunter.claude.data.KnowledgeAssets
+import top.haice.errorhunter.claude.data.local.AppDatabase
+import top.haice.errorhunter.claude.domain.FamilyClock
+import top.haice.errorhunter.claude.domain.KnowledgeTree
+import top.haice.errorhunter.claude.domain.SystemFamilyClock
+
+/** 手动依赖注入容器（不使用 Hilt）。生产环境永远使用 FaultInjector.NONE 和系统家庭时钟。 */
+class AppContainer(private val context: Context) {
+    val database: AppDatabase by lazy { AppDatabase.open(context) }
+    val clock: FamilyClock = SystemFamilyClock()
+    val repository: ErrorRepository by lazy { ErrorRepository(database, clock) }
+    val knowledgeTree: KnowledgeTree by lazy { KnowledgeAssets.loadMathGrade5(context) }
+}

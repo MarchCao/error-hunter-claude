@@ -1,5 +1,6 @@
 name: android
 
+# 触发：main 推送、任何 PR（含 draft）、手动。分支开发通过 PR 触发，避免 push + PR 重复跑。
 on:
   push:
     branches: [main]
@@ -7,21 +8,34 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  # 与 app/build.gradle.kts 的 buildToolsVersion 保持一致（verify-apk.sh 会从该文件读取，并在不一致时失败）
+  BUILD_TOOLS: "34.0.0"
+
 jobs:
-  b01:
-    name: B01 build + unit tests + lint
+  build:
+    name: B01 构建 + 单测 + Robolectric + lint + APK 验签
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          # PR 默认 checkout 的是 merge 提交；这里固定为被测的 head 提交，APK 内嵌的 SHA 才与 PR 页面一致
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+
+      - id: meta
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "被测提交: $(git rev-parse HEAD)"
 
       - uses: actions/setup-java@v4
         with:
@@ -30,28 +44,61 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: 确保固定版本的 Build Tools 已安装
+        run: |
+          set -euo pipefail
+          if [ ! -x "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
+          fi
+          ls "$ANDROID_HOME/build-tools/"
+
       - name: assembleDebug / assembleDebugAndroidTest / testDebugUnitTest / lintDebug
         shell: bash
         run: |
           set -o pipefail
           ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug 2>&1 | tee gradle-b01.log
 
-      - name: 检查单测执行数非零
+      - name: 单测执行数（纯 JVM 与 Robolectric 分开记录）
         if: always()
         shell: bash
-        run: bash scripts/check-test-count.sh app/build/test-results/testDebugUnitTest
+        run: |
+          mkdir -p evidence
+          python3 scripts/summarize-junit.py app/build/test-results/testDebugUnitTest evidence/unit-tests.txt ClosedLoopRepositoryTest
 
-      - name: 组装候选 APK（版本化命名）
-        if: success()
+      - name: Room 导出的 schema 必须已提交且无漂移
+        shell: bash
+        env:
+          # TEMP：首次导出 schema 的那一次运行设为 "0"（只报告不失败），schema 提交后立即改回 "1"。
+          SCHEMA_STRICT: "0"
+        run: |
+          set -euo pipefail
+          ls -l app/schemas/*/ 
+          if [ -n "$(git status --porcelain -- app/schemas)" ]; then
+            git status --short -- app/schemas
+            git diff -- app/schemas | head -80
+            echo "::error::app/schemas 与构建导出的不一致（未提交或有漂移）。请把构建产出的 schema 提交进仓库。"
+            [ "${SCHEMA_STRICT:-1}" = "1" ] && exit 1
+            echo "SCHEMA_STRICT=0：本次只报告，不判失败"
+          fi
+
+      - name: 组装交付物并验签（同一个 APK：SHA-256 + apksigner + 包名/版本）
         shell: bash
         run: |
           set -euo pipefail
-          SHA=$(git rev-parse --short=8 HEAD)
+          SHA="${{ steps.meta.outputs.sha }}"
+          APPID=$(grep -oE 'applicationId = "[^"]+"' app/build.gradle.kts | sed -E 's/.*"([^"]+)"/\1/')
+          VN=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | sed -E 's/.*"([^"]+)"/\1/')
+          VC=$(grep -oE 'versionCode = [0-9]+' app/build.gradle.kts | sed -E 's/.*= //')
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/error-hunter-claude-v0.2-${SHA}-debug.apk"
+          APK="dist/error-hunter-claude-v${VN}-${SHA:0:8}-debug.apk"
+          TEST_APK="dist/error-hunter-claude-v${VN}-${SHA:0:8}-debug-androidTest.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$TEST_APK"
           (cd dist && sha256sum *.apk | tee SHA256SUMS.txt)
-          keytool -printcert -jarfile "dist/error-hunter-claude-v0.2-${SHA}-debug.apk" | tee dist/signing-cert.txt || true
-          "$ANDROID_HOME"/build-tools/*/aapt2 dump badging "dist/error-hunter-claude-v0.2-${SHA}-debug.apk" | grep -E "^package:|application-label:" | tee dist/badging.txt || true
+          scripts/verify-apk.sh --kind debug --apk "$APK" \
+            --package "${APPID}.debug" --version-name "${VN}-debug" --version-code "$VC" --out evidence
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          echo "TEST_APK_PATH=$TEST_APK" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -60,8 +107,134 @@ jobs:
           if-no-files-found: warn
           path: |
             dist/
+            evidence/
             gradle-b01.log
             app/build/test-results/
             app/build/reports/tests/
             app/build/reports/lint-results-debug.*
             app/schemas/
+
+  release-policy:
+    name: 签名策略：公开测试密钥不能签正式版
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: 确保固定版本的 Build Tools 已安装
+        run: |
+          set -euo pipefail
+          if [ ! -x "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
+          fi
+
+      - name: 读取应用标识
+        id: ids
+        run: |
+          APPID=$(grep -oE 'applicationId = "[^"]+"' app/build.gradle.kts | sed -E 's/.*"([^"]+)"/\1/')
+          VN=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | sed -E 's/.*"([^"]+)"/\1/')
+          VC=$(grep -oE 'versionCode = [0-9]+' app/build.gradle.kts | sed -E 's/.*= //')
+          echo "appid=$APPID" >> "$GITHUB_OUTPUT"; echo "vn=$VN" >> "$GITHUB_OUTPUT"; echo "vc=$VC" >> "$GITHUB_OUTPUT"
+
+      - name: A) 没有私有密钥 → release 必须是未签名包
+        run: |
+          set -euo pipefail
+          rm -rf app/build/outputs/apk/release
+          ./gradlew --no-daemon assembleRelease
+          ls -l app/build/outputs/apk/release/
+          scripts/verify-apk.sh --kind release-unsigned --apk app/build/outputs/apk/release/app-release-unsigned.apk \
+            --package "${{ steps.ids.outputs.appid }}" --version-name "${{ steps.ids.outputs.vn }}" \
+            --version-code "${{ steps.ids.outputs.vc }}" --out evidence-release
+
+      - name: B) 用「临时私有密钥」签 release → 验签通过且证书≠公开测试密钥
+        run: |
+          set -euo pipefail
+          KS="$RUNNER_TEMP/throwaway-release.jks"
+          PW="$(openssl rand -hex 16)"
+          keytool -genkeypair -keystore "$KS" -storepass "$PW" -keypass "$PW" -alias family \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=CI throwaway release key"
+          rm -rf app/build/outputs/apk/release
+          EH_RELEASE_STORE_FILE="$KS" EH_RELEASE_STORE_PASSWORD="$PW" EH_RELEASE_KEY_ALIAS=family EH_RELEASE_KEY_PASSWORD="$PW" \
+            ./gradlew --no-daemon assembleRelease
+          ls -l app/build/outputs/apk/release/
+          scripts/verify-apk.sh --kind release --apk app/build/outputs/apk/release/app-release.apk \
+            --package "${{ steps.ids.outputs.appid }}" --version-name "${{ steps.ids.outputs.vn }}" \
+            --version-code "${{ steps.ids.outputs.vc }}" --out evidence-release
+
+      - name: C) 把公开测试密钥当作 release 密钥 → 构建必须被拒绝
+        run: |
+          set +e
+          EH_RELEASE_STORE_FILE="$PWD/app/debug.keystore" EH_RELEASE_STORE_PASSWORD=android \
+            EH_RELEASE_KEY_ALIAS=androiddebugkey EH_RELEASE_KEY_PASSWORD=android \
+            ./gradlew --no-daemon assembleRelease > gradle-public-key.log 2>&1
+          rc=$?
+          set -e
+          tail -25 gradle-public-key.log
+          if [ "$rc" -eq 0 ]; then echo "::error::用公开测试密钥签 release 居然构建成功"; exit 1; fi
+          grep -q "拒绝构建" gradle-public-key.log || { echo "::error::构建失败了，但不是因为签名策略（没有找到“拒绝构建”）"; exit 1; }
+          echo "OK: 构建按预期被拒绝（退出码 $rc）"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-policy-evidence
+          if-no-files-found: warn
+          path: |
+            evidence-release/
+            gradle-public-key.log
+
+  emulator:
+    name: 模拟器：设备测试 + 杀进程重启
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-and-reports
+          path: downloaded
+
+      - name: 检查 KVM（没有 KVM 就如实失败，不假装跑过）
+        run: |
+          ls -l /dev/kvm || { echo "::error::BLOCKED: 此 runner 没有 /dev/kvm，无法启动 x86_64 模拟器"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 定位 APK
+        run: |
+          APK=$(ls downloaded/dist/*-debug.apk | grep -v androidTest | head -1)
+          TEST_APK=$(ls downloaded/dist/*-debug-androidTest.apk | head -1)
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          echo "TEST_APK_PATH=$TEST_APK" >> "$GITHUB_ENV"
+          echo "COMMIT=${{ needs.build.outputs.sha }}" >> "$GITHUB_ENV"
+          ls -l downloaded/dist
+
+      - name: 启动模拟器并运行设备测试（API 34，x86_64）
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash scripts/ci-emulator.sh "$APK_PATH" "$TEST_APK_PATH" "$COMMIT" evidence/emulator
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-evidence
+          if-no-files-found: warn
+          path: evidence/emulator/

@@ -1,0 +1,230 @@
+package top.haice.errorhunter.claude.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
+import top.haice.errorhunter.claude.AppContainer
+import top.haice.errorhunter.claude.data.DraftInput
+import top.haice.errorhunter.claude.data.local.ChildEntity
+import top.haice.errorhunter.claude.domain.ErrorType
+import top.haice.errorhunter.claude.domain.Labels
+import top.haice.errorhunter.claude.domain.QuestionStatus
+
+@Composable
+fun EntryScreen(
+    container: AppContainer,
+    child: ChildEntity,
+    draftId: String?,
+    onBack: () -> Unit,
+    onConfirmed: (questionId: String, displayNo: Int) -> Unit,
+) {
+    val vm: EntryViewModel = viewModel(
+        key = "entry-${draftId ?: "new"}",
+        factory = EntryViewModel.Factory(container.repository, child.id, draftId),
+    )
+    val ui by vm.ui.collectAsState()
+
+    BackHandler { vm.flushThen(onBack) }
+
+    // 切到后台前也先落库（比如接电话、切应用后被系统回收）。
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.flushThen { } }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+
+    LaunchedEffect(ui.confirmedId) {
+        val id = ui.confirmedId
+        if (id != null) onConfirmed(id, ui.confirmedNo ?: 0)
+    }
+    LaunchedEffect(ui.discarded) { if (ui.discarded) onBack() }
+
+    if (ui.loading) {
+        Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+    EntryForm(container, ui, vm, onBack)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewModel, onBack: () -> Unit) {
+    val init = ui.loadedForm
+    // 输入框自己持有文字（rememberSaveable：旋转屏幕/被系统回收后也能恢复），每次变化同步给 ViewModel 落库。
+    var stem by rememberSaveable { mutableStateOf(init.stemText) }
+    var answer by rememberSaveable { mutableStateOf(init.correctAnswer) }
+    var childAnswer by rememberSaveable { mutableStateOf(init.childAnswer) }
+    var note by rememberSaveable { mutableStateOf(init.note) }
+    var errorType by rememberSaveable { mutableStateOf(init.errorType.name) }
+    var needsFigure by rememberSaveable { mutableStateOf(init.needsFigure) }
+    var nodeId by rememberSaveable { mutableStateOf(init.primaryNodeId) }
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    var discardOpen by rememberSaveable { mutableStateOf(false) }
+
+    fun push() = vm.onFormChanged(
+        DraftInput(
+            stemText = stem, correctAnswer = answer, childAnswer = childAnswer,
+            errorType = ErrorType.valueOf(errorType), note = note, needsFigure = needsFigure, primaryNodeId = nodeId,
+        ),
+    )
+
+    val tree = container.knowledgeTree
+    val nodeText = nodeId?.let { id -> tree.path(id).joinToString(" › ") { it.name }.ifEmpty { null } }
+    val canConfirm = ui.status == QuestionStatus.NEED_CONFIRM && ui.saveState == SaveState.Saved && !ui.confirming
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.flushThen(onBack) }, modifier = Modifier.testTag("entry_back")) { Text("‹ 返回") }
+            Text("录入错题", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(
+            "题目和答案都由你输入，不拍照、不调用 AI。入库前请核对。",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        OutlinedTextField(
+            value = stem, onValueChange = { stem = it; push() },
+            label = { Text("题目文字") }, minLines = 2,
+            modifier = Modifier.fillMaxWidth().testTag("entry_stem"),
+        )
+        OutlinedTextField(
+            value = answer, onValueChange = { answer = it; push() },
+            label = { Text("正确答案") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("entry_answer"),
+        )
+        OutlinedTextField(
+            value = childAnswer, onValueChange = { childAnswer = it; push() },
+            label = { Text("孩子当时的答案（可不填）") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("entry_child_answer"),
+        )
+
+        Text("错误类型", style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ErrorType.values().forEach { t ->
+                FilterChip(
+                    selected = errorType == t.name,
+                    onClick = { errorType = t.name; push() },
+                    label = { Text(t.label) },
+                    modifier = Modifier.testTag("entry_errortype_${t.name}"),
+                )
+            }
+        }
+        OutlinedTextField(
+            value = note, onValueChange = { note = it; push() },
+            label = { Text("错在哪里（可不填）") }, minLines = 2,
+            modifier = Modifier.fillMaxWidth().testTag("entry_note"),
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = needsFigure, onCheckedChange = { needsFigure = it; push() }, modifier = Modifier.testTag("entry_needs_figure"))
+            Text("这道题要看图形或表格才能做")
+        }
+        if (needsFigure) {
+            Text(
+                "本版本还不能处理题图，这样的题暂时无法入库。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        Text("知识点", style = MaterialTheme.typography.titleMedium)
+        Text(nodeText ?: "还没有选择", modifier = Modifier.testTag("entry_node_text"))
+        OutlinedButton(onClick = { pickerOpen = true }, modifier = Modifier.fillMaxWidth().testTag("entry_pick_node")) {
+            Text(if (nodeId == null) "选择知识点" else "更换知识点")
+        }
+
+        Text(
+            when (ui.saveState) {
+                SaveState.Idle -> "开始输入后会自动保存草稿"
+                SaveState.Saving -> "正在保存草稿…"
+                SaveState.Saved -> "草稿已自动保存（${Labels.questionStatus(ui.status ?: QuestionStatus.DRAFT)}）"
+                SaveState.Failed -> "草稿保存失败"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (ui.saveState == SaveState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("entry_save_status"),
+        )
+        if (ui.draftId != null && ui.status != QuestionStatus.NEED_CONFIRM && ui.blockers.isNotEmpty()) {
+            Text(
+                "还差：" + ui.blockers.joinToString("；"),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("entry_blockers"),
+            )
+        }
+        ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("entry_message")) }
+
+        Button(
+            onClick = { vm.confirm() }, enabled = canConfirm,
+            modifier = Modifier.fillMaxWidth().testTag("entry_confirm"),
+        ) { Text("核对无误，确认入库") }
+        if (ui.draftId != null) {
+            OutlinedButton(onClick = { discardOpen = true }, modifier = Modifier.fillMaxWidth().testTag("entry_discard")) {
+                Text("放弃这份草稿")
+            }
+        }
+    }
+
+    if (pickerOpen) {
+        KnowledgePickerDialog(
+            tree = tree,
+            selectedId = nodeId,
+            onSelect = { nodeId = it; pickerOpen = false; push() },
+            onDismiss = { pickerOpen = false },
+        )
+    }
+    if (discardOpen) {
+        AlertDialog(
+            onDismissRequest = { discardOpen = false },
+            title = { Text("放弃这份草稿？") },
+            text = { Text("放弃后无法找回。已确认入库的题不受影响。") },
+            confirmButton = {
+                TextButton(onClick = { discardOpen = false; vm.discard() }, modifier = Modifier.testTag("entry_discard_confirm")) { Text("放弃") }
+            },
+            dismissButton = { TextButton(onClick = { discardOpen = false }) { Text("取消") } },
+        )
+    }
+}

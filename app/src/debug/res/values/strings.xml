@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 测试包名称：与家庭正式版一眼区分。使用公开测试密钥签名，不得用于家庭正式使用。 -->
+    <string name="app_name">错题猎人·测试包</string>
+</resources>
