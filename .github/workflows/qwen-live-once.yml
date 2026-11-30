@@ -1,4 +1,4 @@
-name: Qwen Beijing synthetic live smoke (one-time)
+name: Qwen Beijing contract diagnostic (one request)
 on:
   push:
     branches: [qa/qwen-live-beijing-20261130]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live:
-    if: "${{ github.run_attempt == 1 && github.event.head_commit.message == 'qa: one-time Beijing Qwen synthetic live smoke' }}"
+    if: "${{ github.run_attempt == 1 && github.event.head_commit.message == 'qa: Beijing Qwen one-request contract diagnostic' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -25,7 +25,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           python -m pip install -r proxy/requirements.txt
-      - name: Real proxy smoke (synthetic data only, four requests maximum)
+      - name: Real proxy smoke (synthetic data only, one request maximum)
         env:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           PYTHONPATH: proxy
