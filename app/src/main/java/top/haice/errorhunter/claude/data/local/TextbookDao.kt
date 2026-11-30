@@ -16,6 +16,11 @@ interface TextbookDao {
     @Query("SELECT * FROM textbook_chapter WHERE textbookId=:id ORDER BY orderNo")
     suspend fun chapters(id:String):List<TextbookChapterEntity>
     @Insert suspend fun insertChapters(chapters:List<TextbookChapterEntity>)
+    @Update suspend fun updateChapter(chapter:TextbookChapterEntity):Int
+    @Query("UPDATE textbook_mapping SET chapterCode=NULL WHERE textbookId=:book AND chapterCode=:code")
+    suspend fun detachChapter(book:String,code:String):Int
+    @Query("DELETE FROM textbook_chapter WHERE textbookId=:book AND id=:id")
+    suspend fun deleteChapter(book:String,id:String):Int
     @Insert(onConflict=OnConflictStrategy.IGNORE) suspend fun insertMappings(mappings:List<TextbookMappingEntity>)
     @Query("SELECT * FROM textbook_mapping WHERE textbookId=:id ORDER BY startIndex,nodeId")
     suspend fun mappings(id:String):List<TextbookMappingEntity>

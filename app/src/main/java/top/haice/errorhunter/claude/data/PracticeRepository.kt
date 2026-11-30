@@ -130,6 +130,15 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
         return out
     }
 
+    /** Only a finished session owned by the child may expose the associated textbook node. */
+    suspend fun completedTextbookNode(childId: String, sessionId: String): String? = db.withTransaction {
+        val s = dao.practice(sessionId) ?: return@withTransaction null
+        if (!s.finished || dao.historyEvent("app-practice:$sessionId") == null) return@withTransaction null
+        val q = dao.question(s.questionId)?.takeIf { it.childId == childId && it.revision == s.questionRevision &&
+            it.statusEnum() == QuestionStatus.CONFIRMED && it.archivedAt == null } ?: return@withTransaction null
+        q.primaryNodeId
+    }
+
     suspend fun restart(childId: String, questionId: String) = db.withTransaction {
         val q = dao.question(questionId)?.takeIf { it.childId==childId && it.statusEnum()==QuestionStatus.CONFIRMED } ?: error("题目不存在")
         val old=dao.reviewState(q.id)!!.toDomain()

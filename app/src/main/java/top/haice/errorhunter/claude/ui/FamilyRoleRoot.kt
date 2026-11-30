@@ -15,12 +15,12 @@ import top.haice.errorhunter.claude.data.ParentPinStore
 import top.haice.errorhunter.claude.data.local.ChildEntity
 
 @Composable
-fun FamilyRoleRoot(container:AppContainer,child:ChildEntity) {
+fun FamilyRoleRoot(container:AppContainer,child:ChildEntity,onRestored:()->Unit) {
     // Do not save a parent authorization to the Activity state bundle. A protected process/Activity
     // restart goes to student mode, with no parent NavHost/back stack composed at all.
     var parent by remember(child.id) { mutableStateOf(!container.parentPin.enabled()) }
     var unlock by remember { mutableStateOf(false) }
-    if(parent) MainNavForRole(container,child) { parent=false }
+    if(parent) MainNavForRole(container,child,onRestored) { parent=false }
     else {
         StudentReviewScreen(container,child) {
             if(container.parentPin.enabled()) unlock=true else parent=true

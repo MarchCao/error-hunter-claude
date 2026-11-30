@@ -143,6 +143,29 @@ class TextbookRepository(private val context:Context,private val db:AppDatabase,
             if(chapter!=null&&b.firstBodyIndex!=null)start-b.firstBodyIndex+1 else null,
             if(chapter!=null&&b.firstBodyIndex!=null)end-b.firstBodyIndex+1 else null,"manual",true)))
     }
+    /** Manual directory entries only become visible after explicit parent confirmation. */
+    suspend fun saveChapter(id:String,existingId:String?,title:String,type:String,start:Int,end:Int)=db.withTransaction{
+        val b=dao.book(id)?:error("教材不存在")
+        require(title.trim().length in 1..100 && type in setOf("unit","activity","review"))
+        require(start in 0 until b.pageCount && end in start until b.pageCount){"目录页码超出范围"}
+        val chapters=dao.chapters(id)
+        val old=existingId?.let{key->chapters.firstOrNull{it.id==key}?:error("目录不存在")}
+        require(chapters.none{it.id!=existingId && it.startIndex!=null && it.endIndex!=null &&
+            start<=it.endIndex && end>=it.startIndex}){"目录页范围重叠，请先核对"}
+        val code=old?.chapterCode ?: "M-"+UUID.randomUUID().toString()
+        val ps=b.firstBodyIndex?.let{if(start>=it)start-it+1 else null}
+        val pe=b.firstBodyIndex?.let{if(end>=it)end-it+1 else null}
+        val row=TextbookChapterEntity(old?.id?:"$id:$code",id,code,type,title.trim(),start,ps,pe,start,end)
+        if(old==null)dao.insertChapters(listOf(row))else{
+            if(old.startIndex!=start||old.endIndex!=end)dao.detachChapter(id,code)
+            check(dao.updateChapter(row)==1)
+        }
+    }
+    suspend fun removeChapter(id:String,chapterId:String)=db.withTransaction{
+        val c=dao.chapters(id).firstOrNull{it.id==chapterId}?:error("目录不存在")
+        dao.detachChapter(id,c.chapterCode)
+        check(dao.deleteChapter(id,chapterId)==1)
+    }
     suspend fun removeMapping(id:String,mapping:String){dao.removeMapping(id,mapping)}
     suspend fun deleteFile(id:String)=withContext(Dispatchers.IO){
         val b=dao.book(id)?:error("教材不存在");val f=path(b.fileHash)

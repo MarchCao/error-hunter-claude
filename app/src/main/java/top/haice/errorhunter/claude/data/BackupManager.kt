@@ -97,6 +97,7 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
             val zip=File(work,"plain.zip")
             db.withTransaction{
                 val snapshot=capture(db.openHelper.writableDatabase)
+                validateRows(snapshot)
                 val data=snapshot.toString().toByteArray(Charsets.UTF_8)
                 require(data.size<=24*1024*1024){"数据库快照超过24MB"}
                 val images=requiredImages(snapshot)
@@ -177,7 +178,7 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
         }catch(t:Throwable){work.deleteRecursively();throw t}finally{password.fill('\u0000')}
     }
     private fun validateRows(s:JSONObject){
-        require(rows(s,"child").size<=1){"首版仅支持单孩子档案"}
+        require(rows(s,"child").size==1){"备份必须包含一个孩子档案"}
         require(rows(s,"question").none{it.getString("source")=="MOCK"}){"不能恢复Mock数据"}
         val ids=rows(s,"question").map{it.getString("id")}.toSet()
         val knowledge=rows(s,"knowledge_node").associateBy{it.getString("id")}

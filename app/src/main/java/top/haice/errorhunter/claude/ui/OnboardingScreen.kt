@@ -28,7 +28,7 @@ import top.haice.errorhunter.claude.data.ErrorRepository
 
 /** S01 首次建档：昵称 + 五年级固定 + 学期；不需要联网，PIN 默认关闭。 */
 @Composable
-fun OnboardingScreen(repo: ErrorRepository) {
+fun OnboardingScreen(repo: ErrorRepository, onRestore: (() -> Unit)? = null) {
     var nickname by rememberSaveable { mutableStateOf("") }
     var term by rememberSaveable { mutableIntStateOf(1) }
     var busy by rememberSaveable { mutableStateOf(false) }
@@ -90,5 +90,6 @@ fun OnboardingScreen(repo: ErrorRepository) {
             enabled = valid && !busy,
             modifier = Modifier.fillMaxWidth().testTag("onboarding_start"),
         ) { Text("开始使用") }
+        if (onRestore != null) androidx.compose.material3.TextButton(onClick = onRestore, enabled = !busy, modifier = Modifier.testTag("onboarding_restore")) { Text("已有加密备份？直接恢复") }
     }
 }

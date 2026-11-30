@@ -19,7 +19,7 @@ import top.haice.errorhunter.claude.AppContainer
 import top.haice.errorhunter.claude.data.RestorePreview
 
 @Composable
-fun BackupScreen(container:AppContainer,onBack:()->Unit){
+fun BackupScreen(container:AppContainer,onRestored:()->Unit,onBack:()->Unit){
     val scope=rememberCoroutineScope()
     var password by remember{mutableStateOf("")}
     var again by remember{mutableStateOf("")}
@@ -89,6 +89,6 @@ fun BackupScreen(container:AppContainer,onBack:()->Unit){
     },confirmButton={TextButton(onClick={
         confirm=false
         val p=plan?:return@TextButton
-        run{manager.restore(p);plan=null;restoreUri=null;msg="恢复完成";onBack()}
+        run{manager.restore(p);plan=null;restoreUri=null;msg="恢复完成";onRestored()}
     }){Text("确认替换")}},dismissButton={TextButton(onClick={confirm=false}){Text("保留本机数据")}})
 }

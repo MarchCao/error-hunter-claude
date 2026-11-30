@@ -89,6 +89,28 @@ PY
 
 PKGDOT="top.haice.errorhunter.claude"
 
+if [ "${EH_API24_ONLY:-0}" = 1 ]; then
+  [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 24 ] || die "API24 专项运行在错误的系统版本"
+  run_suite api24-pin "$PKGDOT.C3DeviceTest#pinChangeAndDisableRequireOriginalAndNeverStorePlainText" || die "API24 PIN失败"
+  run_suite api24-textbook "$PKGDOT.TextbookDeviceTest" || die "API24教材失败"
+  run_suite api24-backup "$PKGDOT.BackupDeviceTest" || die "API24加密备份失败"
+  run_suite api24-export "$PKGDOT.BackupReinstallDeviceTest#phaseA_export" || die "API24跨安装导出失败"
+  TEMP_ARCHIVE="$(mktemp)"
+  trap 'rm -f "$TEMP_ARCHIVE"' EXIT
+  adb exec-out run-as "$PKG" cat files/reinstall-synthetic.ehbak > "$TEMP_ARCHIVE"
+  [ -s "$TEMP_ARCHIVE" ] || die "跨安装备份文件为空"
+  say "合成加密备份 SHA256: $(sha256sum "$TEMP_ARCHIVE" | cut -d' ' -f1)"
+  adb uninstall "$PKG" | tee "$OUT/reinstall-uninstall.txt"
+  adb install -r -t "$APK" | tee "$OUT/reinstall-app.txt"
+  adb install -r -t "$TEST_APK" | tee "$OUT/reinstall-test.txt"
+  adb shell "run-as $PKG mkdir -p files"
+  adb shell -T "run-as $PKG sh -c 'cat > files/reinstall-synthetic.ehbak'" < "$TEMP_ARCHIVE"
+  adb exec-out run-as "$PKG" cat files/reinstall-synthetic.ehbak | cmp "$TEMP_ARCHIVE" - || die "跨安装备份传输损坏"
+  run_suite api24-import "$PKGDOT.BackupReinstallDeviceTest#phaseB_restore" || die "API24跨安装恢复失败"
+  say "RESULT: PASS"
+  exit 0
+fi
+
 # 1) 设备上的仓库层测试（同一份源码也在 JVM 上由 Robolectric 跑过，两处结果分开记录）+ Compose 端到端
 run_suite device-repository "$PKGDOT.data.ClosedLoopRepositoryTest,$PKGDOT.ui.EntryViewModelSaveFailureTest" || die "设备仓库层测试未通过"
 run_suite device-e2e "$PKGDOT.ClosedLoopE2ETest" || die "设备端到端测试未通过"

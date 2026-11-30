@@ -121,9 +121,12 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
     var end by remember{mutableStateOf("")}
     var mappingBusy by remember{mutableStateOf(false)}
     var refresh by remember{mutableIntStateOf(0)}
+    var chapterEdit by remember { mutableStateOf<TextbookChapterEntity?>(null) }
+    var chapterDialog by remember { mutableStateOf(false) }
+    var chapterDelete by remember { mutableStateOf<TextbookChapterEntity?>(null) }
     LaunchedEffect(book.id,refresh){
-        chapters=repo.chapters(book.id)
-        if(editable)links=repo.mappings(book.id)
+        try { chapters=repo.chapters(book.id).sortedBy { it.startIndex ?: Int.MAX_VALUE }; if(editable)links=repo.mappings(book.id) }
+        catch(e:CancellationException){throw e}catch(_:Exception){message="目录读取失败"}
     }
     LaunchedEffect(book.id,page){
         bitmap=null;scale=1f;x=0f;y=0f;message=""
@@ -144,7 +147,7 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
         Row{
             OutlinedTextField(jump,{jump=it},label={Text(if(printed)"印刷页" else "PDF页")},singleLine=true,modifier=Modifier.weight(1f))
             TextButton(onClick={
-                val p=jump.toIntOrNull()?.let{if(printed)it-1+(book.firstBodyIndex?:0) else it-1}
+                val p=jump.toIntOrNull()?.takeIf{it>0}?.let{if(printed)it-1+(book.firstBodyIndex?:0) else it-1}
                 if(p!=null&&p in 0 until book.pageCount)page=p else message="页码超出范围"
             }){Text("跳转")}
         }
@@ -159,7 +162,17 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
         if(message.isNotBlank())Text(message)
         SectionCard(title="目录"){
             if(chapters.isEmpty())Text("此版本暂无已确认目录，可按PDF页码阅读。")
-            chapters.forEach{c->TextButton(enabled=c.startIndex!=null,onClick={c.startIndex?.let{page=it}}){Text(c.title+" · "+(c.printedStart?.let{"P$it"}?:c.startIndex?.let{"PDF ${it+1}"}?:"待核对"))}}
+            chapters.forEach{c->
+                Row {
+                    TextButton(enabled=c.startIndex!=null,onClick={c.startIndex?.let{page=it}},modifier=Modifier.weight(1f)){Text(c.title+" · "+(c.printedStart?.let{"P$it"}?:c.startIndex?.let{"PDF ${it+1}"}?:"待核对"))}
+                    if(editable){
+                        TextButton(enabled=!mappingBusy,onClick={chapterEdit=c;chapterDialog=true}){Text("编辑")}
+                        TextButton(enabled=!mappingBusy,onClick={chapterDelete=c}){Text("移除")}
+                    }
+                }
+            }
+            if(editable)OutlinedButton(enabled=!mappingBusy,onClick={chapterEdit=null;chapterDialog=true}){Text("新增目录")}
+
         }
         if(editable)SectionCard(title="知识点页码关联"){
             Text("选择标准知识点，关联当前PDF页或连续页范围。不会修改错题知识点ID。")
@@ -178,6 +191,32 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
             }
         }
     }
+    if(chapterDialog){
+        val old=chapterEdit
+        var title by remember(old){mutableStateOf(old?.title.orEmpty())}
+        var type by remember(old){mutableStateOf(old?.type?:"unit")}
+        var startPage by remember(old){mutableStateOf(((old?.startIndex?:page)+1).toString())}
+        var endPage by remember(old){mutableStateOf(((old?.endIndex?:page)+1).toString())}
+        var chapterError by remember(old){mutableStateOf("")}
+        AlertDialog(onDismissRequest={if(!mappingBusy)chapterDialog=false},title={Text("家长确认目录")},text={
+            Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){
+                Text("输入实际PDF页码（从1开始），不会自动改写已确认的知识点映射。")
+                OutlinedTextField(title,{title=it},label={Text("章节名称")},singleLine=true)
+                listOf("unit" to "单元","activity" to "活动","review" to "复习").forEach{(v,label)->FilterChip(type==v,{type=v},{Text(label)})}
+                OutlinedTextField(startPage,{startPage=it},label={Text("起始PDF页")},singleLine=true)
+                OutlinedTextField(endPage,{endPage=it},label={Text("结束PDF页")},singleLine=true)
+                if(chapterError.isNotBlank())Text(chapterError,color=MaterialTheme.colorScheme.error)
+            }
+        },confirmButton={TextButton(enabled=!mappingBusy&&title.isNotBlank(),onClick={
+            mappingBusy=true;scope.launch{try{
+                repo.saveChapter(book.id,old?.id,title,type,(startPage.toIntOrNull()?:error("起始页无效"))-1,(endPage.toIntOrNull()?:error("结束页无效"))-1)
+                chapterDialog=false;refresh++
+            }catch(e:CancellationException){throw e}catch(e:Exception){chapterError=e.message?:"保存失败"}finally{mappingBusy=false}}
+        }){Text("保存")}},dismissButton={TextButton(enabled=!mappingBusy,onClick={chapterDialog=false}){Text("取消")}})
+    }
+    chapterDelete?.let{c->AlertDialog(onDismissRequest={chapterDelete=null},title={Text("移除目录？")},text={Text("仅移除此目录，保留已确认知识点实际PDF页码。")},confirmButton={TextButton(onClick={
+        chapterDelete=null;scope.launch{try{repo.removeChapter(book.id,c.id);refresh++}catch(e:CancellationException){throw e}catch(_:Exception){message="移除失败"}}
+    }){Text("确认")}},dismissButton={TextButton(onClick={chapterDelete=null}){Text("取消")}})}
     if(picker)KnowledgePickerDialog(container.knowledgeTree,node,{node=it;picker=false},{picker=false})
 }
 

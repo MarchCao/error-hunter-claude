@@ -176,6 +176,20 @@ class C3DeviceTest {
         }
     }
 
+    @Test fun textbookNodeOnlyAvailableAfterRecordedResult()=runBlocking {
+        fixture{f->
+            val id=f.add()
+            val p=f.practice.start(f.child,id,PracticeKind.IMMEDIATE)
+            assertNull(f.practice.completedTextbookNode(f.child,p.id))
+            f.practice.submit(f.child,p.id,"9")
+            assertNull(f.practice.completedTextbookNode(f.child,p.id))
+            f.practice.finish(f.child,p.id,ReviewResult.INDEPENDENT_CORRECT)
+            assertEquals("M_DEC_DIV_02",f.practice.completedTextbookNode(f.child,p.id))
+            assertNull(f.practice.completedTextbookNode("other-child",p.id))
+            assertEquals(0,f.state(id).stage)
+        }
+    }
+
     @Test fun paperFreePracticeDoesNotAdvanceEvenIfDue()=runBlocking {
         fixture{f->
             val id=f.add()

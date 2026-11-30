@@ -90,6 +90,7 @@ fun AppRoot(container: AppContainer) {
         container.repository.observeChild().map<ChildEntity?, ChildState> { ChildState.Loaded(it) }
     }
     val childState by childFlow.collectAsState(initial = ChildState.Loading)
+    var restoreEpoch by remember(container) { mutableStateOf(0) }
 
     when (val b = boot) {
         Boot.Loading -> Centered { CircularProgressIndicator() }
@@ -98,7 +99,11 @@ fun AppRoot(container: AppContainer) {
             ChildState.Loading -> Centered { CircularProgressIndicator() }
             is ChildState.Loaded -> {
                 val child = c.child
-                if (child == null) OnboardingScreen(container.repository) else FamilyRoleRoot(container, child)
+                if (child == null) {
+                    var restoring by remember { mutableStateOf(false) }
+                    if (restoring) BackupScreen(container, onRestored = { restoreEpoch++; restoring = false }, onBack = { restoring = false })
+                    else OnboardingScreen(container.repository, onRestore = { restoring = true })
+                } else androidx.compose.runtime.key(child.id, restoreEpoch) { FamilyRoleRoot(container, child, onRestored = { restoreEpoch++ }) }
             }
         }
     }
@@ -110,7 +115,7 @@ private fun Centered(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onStudent: () -> Unit) {
+internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onRestored: () -> Unit, onStudent: () -> Unit) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -194,7 +199,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onStude
                     onBatches = { nav.navigate(Routes.BATCHES) },
                 )
             }
-            composable(Routes.BACKUP) { BackupScreen(container) { nav.popBackStack() } }
+            composable(Routes.BACKUP) { BackupScreen(container, onRestored = onRestored) { nav.popBackStack() } }
             composable(Routes.TEXTBOOKS) { TextbookScreen(container,child) { nav.popBackStack() } }
             composable(Routes.BATCHES) { PrintBatchScreen(container, child) { nav.popBackStack() } }
             composable(Routes.STUDENT_PDF) {
