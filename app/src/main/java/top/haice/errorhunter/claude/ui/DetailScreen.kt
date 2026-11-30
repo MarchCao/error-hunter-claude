@@ -15,6 +15,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.AlertDialog
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,6 +47,9 @@ fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit
         container.repository.observeDetail(questionId).map<QuestionDetail?, DetailState> { DetailState.Loaded(it) }
     }
     val state by flow.collectAsState(initial = DetailState.Loading)
+    val scope = rememberCoroutineScope()
+    var restart by remember { mutableStateOf(false) }
+    var restartMessage by remember { mutableStateOf("") }
     val today = container.clock.today()
     val zone = container.clock.zone
     val stamp = remember(zone) { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(zone) }
@@ -116,12 +124,17 @@ fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit
                         )
                         Text("进度：${Labels.stage(r.stage)} · ${Labels.reviewStatus(r.status)}", modifier = Modifier.testTag("detail_stage"))
                         Text(
-                            "每日复习功能将在后续版本提供；现在只是登记了计划日期。",
+                            "非正式练习的新错误由家长决定是否重新开启复习周期。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+                TextButton(onClick = { restart = true }) { Text("重新开启复习周期") }
+                if (restartMessage.isNotBlank()) Text(restartMessage)
+                if (restart) AlertDialog(onDismissRequest = { restart = false }, title = { Text("重新开启复习周期？") }, text = { Text("保留历史，从阶段0开始，明天到期。") }, confirmButton = {
+                    TextButton(onClick = { restart = false; scope.launch { try { container.practice.restart(q.childId,q.id); restartMessage = "已重启复习周期" } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { restartMessage = "重启失败" } } }) { Text("确认") }
+                }, dismissButton = { TextButton(onClick = { restart = false }) { Text("取消") } })
                 SectionCard(title = "记录") {
                     if (d.history.isEmpty()) {
                         Text("暂无记录。")

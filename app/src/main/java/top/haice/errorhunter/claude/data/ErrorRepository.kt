@@ -170,7 +170,8 @@ class ErrorRepository(
     // ------------------------------------------------------------------ draft
 
     suspend fun pruneUnreferencedCleanImages() {
-        cleanImages?.pruneUnreferenced(dao.cleanImagePaths().toSet())
+        val batchImages = dao.printSnapshots().mapNotNull { raw -> org.json.JSONObject(raw).optString("image").takeIf { it.isNotBlank() && it != "null" } }
+        cleanImages?.pruneUnreferenced(dao.cleanImagePaths().toSet() + batchImages)
         originals?.prune(dao.originalImagePathLists().flatMap { evidencePaths(it) }.toSet())
     }
 

@@ -56,6 +56,7 @@ object Routes {
     const val ERROR_BOOK = "errorbook"
     const val ME = "me"
     const val STUDENT_PDF = "student-pdf"
+    const val BATCHES = "print-batches"
     const val ENTRY = "entry?draftId={draftId}"
     const val DETAIL = "detail/{questionId}"
 
@@ -94,7 +95,7 @@ fun AppRoot(container: AppContainer) {
             ChildState.Loading -> Centered { CircularProgressIndicator() }
             is ChildState.Loaded -> {
                 val child = c.child
-                if (child == null) OnboardingScreen(container.repository) else MainNav(container, child)
+                if (child == null) OnboardingScreen(container.repository) else FamilyRoleRoot(container, child)
             }
         }
     }
@@ -106,7 +107,7 @@ private fun Centered(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun MainNav(container: AppContainer, child: ChildEntity) {
+internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onStudent: () -> Unit) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -157,6 +158,7 @@ private fun MainNav(container: AppContainer, child: ChildEntity) {
                     container = container,
                     child = child,
                     onAdd = { nav.navigate(Routes.entry()) },
+                    onStudent = onStudent,
                     onOpenDraft = { nav.navigate(Routes.entry(it)) },
                     onOpenErrorBook = { nav.navigate(Routes.ERROR_BOOK) { popUpTo(Routes.HOME); launchSingleTop = true } },
                 )
@@ -185,8 +187,10 @@ private fun MainNav(container: AppContainer, child: ChildEntity) {
                     onOpen = { nav.navigate(Routes.detail(it)) },
                     onAdd = { nav.navigate(Routes.entry()) },
                     onStudentPdf = { nav.navigate(Routes.STUDENT_PDF) },
+                    onBatches = { nav.navigate(Routes.BATCHES) },
                 )
             }
+            composable(Routes.BATCHES) { PrintBatchScreen(container, child) { nav.popBackStack() } }
             composable(Routes.STUDENT_PDF) {
                 StudentPdfScreen(container, child) { nav.popBackStack() }
             }

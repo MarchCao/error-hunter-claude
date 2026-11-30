@@ -29,5 +29,9 @@ class AppContainer(private val context: Context) {
         try { if (!recovered) { repository.recoverInterruptedAnalysis(); recovered = true } }
         finally { recoveryMutex.unlock() }
     }
+    val parentPin by lazy { top.haice.errorhunter.claude.data.ParentPinStore(context) }
+    val practice by lazy { top.haice.errorhunter.claude.data.PracticeRepository(database, repository, clock) }
+    val printBatches by lazy { top.haice.errorhunter.claude.data.PrintBatchRepository(database, repository, practice, clock) }
+    val batchPdfs by lazy { top.haice.errorhunter.claude.data.BatchPdfFiles(context, cleanImages) }
     val knowledgeTree: KnowledgeTree by lazy { KnowledgeAssets.loadMathGrade5(context) }
 }

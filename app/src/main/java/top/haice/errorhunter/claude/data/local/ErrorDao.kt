@@ -101,6 +101,60 @@ interface ErrorDao {
     @Query("SELECT COUNT(*) FROM question WHERE status = 'CONFIRMED'")
     suspend fun confirmedCountAll(): Int
 
+    @Query("SELECT * FROM question WHERE childId=:childId AND status='CONFIRMED' AND archivedAt IS NULL ORDER BY displayNo")
+    suspend fun confirmed(childId: String): List<QuestionEntity>
+
+    @Update
+    suspend fun updateReviewState(state: ReviewStateEntity): Int
+
+    @Query("SELECT * FROM review_history WHERE eventId=:id")
+    suspend fun historyEvent(id: String): ReviewHistoryEntity?
+
+    @Query("SELECT COUNT(*) FROM review_history h JOIN question q ON q.id=h.questionId WHERE q.childId=:childId AND h.source='APP' AND h.practiceKind='SCHEDULED' AND h.reviewedAt>=:start AND h.reviewedAt<:end")
+    suspend fun formalAppCount(childId: String, start: Long, end: Long): Int
+
+    @Query("SELECT DISTINCT questionId FROM review_history WHERE practiceKind='SCHEDULED' AND source='APP' AND reviewedAt>=:start AND reviewedAt<:end")
+    suspend fun formalAppDone(start: Long, end: Long): List<String>
+
+    @Query("SELECT * FROM practice_session WHERE id=:id")
+    suspend fun practice(id: String): PracticeSessionEntity?
+
+    @Query("SELECT * FROM practice_session WHERE questionId=:qid AND finished=0 ORDER BY id LIMIT 1")
+    suspend fun openPractice(qid: String): PracticeSessionEntity?
+
+    @Query("SELECT * FROM practice_session WHERE questionId=:qid AND day=:day")
+    suspend fun sameDayPractices(qid: String, day: String): List<PracticeSessionEntity>
+
+    @Insert
+    suspend fun insertPractice(session: PracticeSessionEntity)
+
+    @Update
+    suspend fun updatePractice(session: PracticeSessionEntity): Int
+
+    @Query("SELECT * FROM print_batch WHERE childId=:childId ORDER BY createdAt DESC")
+    suspend fun printBatches(childId: String): List<PrintBatchEntity>
+
+    @Query("SELECT * FROM print_batch WHERE id=:id")
+    suspend fun printBatch(id: String): PrintBatchEntity?
+
+    @Insert
+    suspend fun insertPrintBatch(batch: PrintBatchEntity)
+
+    @Update
+    suspend fun updatePrintBatch(batch: PrintBatchEntity): Int
+
+    @Insert
+    suspend fun insertPrintItems(items: List<PrintBatchItemEntity>)
+
+    @Update
+    suspend fun updatePrintItem(item: PrintBatchItemEntity): Int
+
+    @Query("SELECT * FROM print_batch_item WHERE batchId=:id ORDER BY orderNo")
+    suspend fun printItems(id: String): List<PrintBatchItemEntity>
+
+    @Query("SELECT questionSnapshotJson FROM print_batch_item")
+    suspend fun printSnapshots(): List<String>
+
     // ---- analysis provenance ----
     @Insert
     suspend fun insertAnalysis(record: AnalysisRecordEntity)

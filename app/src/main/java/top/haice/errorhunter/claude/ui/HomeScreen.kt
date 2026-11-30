@@ -29,6 +29,7 @@ fun HomeScreen(
     container: AppContainer,
     child: ChildEntity,
     onAdd: () -> Unit,
+    onStudent: () -> Unit,
     onOpenDraft: (String) -> Unit,
     onOpenErrorBook: () -> Unit,
 ) {
@@ -75,8 +76,13 @@ fun HomeScreen(
             }
         }
 
+        SectionCard(title = "孩子练习") {
+            Text("每天最多3道到期复测，也可以当天订正或自由练习。")
+            Button(onClick = onStudent, modifier = Modifier.fillMaxWidth().testTag("home_student")) { Text("进入学生模式") }
+        }
+
         Text(
-            "本版本提供手工录题、干净题图、草稿找回、错题本及学生练习卷。拍照和相册已接入，AI分析需先配置代理，每日复习将在后续版本提供。",
+            "本版本提供手工录题、干净题图、草稿找回、错题本及学生练习卷。拍照和相册已接入，AI分析需先配置代理，学生模式独立复习，家长可以登记纸面练习结果。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("home_scope_note"),

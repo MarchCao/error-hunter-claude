@@ -95,12 +95,16 @@ run_suite device-e2e "$PKGDOT.ClosedLoopE2ETest" || die "设备端到端测试�
 run_suite student-pdf "$PKGDOT.StudentPdfDeviceTest" || die "学生PDF与干净题图测试未通过"
 run_suite original-evidence "$PKGDOT.EvidenceDeviceTest" || die "原始作答图测试未通过"
 run_suite ai-client "$PKGDOT.AiDeviceTest" || die "AI客户端或迁移测试未通过"
+run_suite c3 "$PKGDOT.C3DeviceTest" || die "C3 练习、PIN、打印批次测试未通过"
 adb exec-out run-as "$PKG" cat files/synthetic-student-pdf.png > "$OUT/synthetic-student-pdf.png"
 [ -s "$OUT/synthetic-student-pdf.png" ] || die "缺少合成PDF渲染证据"
 
 # 2) 杀进程重启（不清数据）：phaseA → force-stop → 查盘上数据库 → 真实启动 → force-stop → phaseB
 run_suite restart-phaseA "$PKGDOT.RestartPersistenceTest#phaseA_createAndConfirm" || die "重启测试 phaseA 未通过"
+adb shell am start -W -n "$PKG/top.haice.errorhunter.claude.MainActivity" > "$OUT/before-force-stop.txt"
+sleep 3
 PID_A="$(adb shell pidof "$PKG" | tr -d '\r' || true)"
+[ -n "$PID_A" ] || die "force-stop 前进程未运行"
 adb shell am force-stop "$PKG"
 sleep 2
 PID_AFTER_KILL="$(adb shell pidof "$PKG" | tr -d '\r' || true)"

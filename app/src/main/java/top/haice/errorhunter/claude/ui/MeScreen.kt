@@ -38,6 +38,7 @@ fun MeScreen(container: AppContainer, child: ChildEntity) {
         SectionCard(title = "数据与隐私") {
             Text("作业与错题数据默认保存在设备上。仅家长主动确认后，脱敏副本会发送至配置的百炼代理。")
         }
+        ParentPinPanel(container.parentPin)
         ProxySettingsPanel(container.proxySettings)
         SectionCard(title = "版本信息") {
             LabeledValue("版本", "${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", tag = "me_version")

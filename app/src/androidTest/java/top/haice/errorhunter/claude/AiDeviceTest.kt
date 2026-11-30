@@ -136,7 +136,7 @@ class AiDeviceTest {
         val name = "migration-v1-${UUID.randomUUID()}.db"
         val dbFile = context.getDatabasePath(name)
         dbFile.parentFile?.mkdirs()
-        val schema = JSONObject(context.assets.open("top.haice.errorhunter.claude.data.local.AppDatabase/1.json").bufferedReader().use { it.readText() }).getJSONObject("database")
+        val schema = JSONObject(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets.open("top.haice.errorhunter.claude.data.local.AppDatabase/1.json").bufferedReader().use { it.readText() }).getJSONObject("database")
         SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { sql ->
             val entities = schema.getJSONArray("entities")
             for (i in 0 until entities.length()) {
@@ -157,7 +157,7 @@ class AiDeviceTest {
         try {
             assertEquals("old-child", db.errorDao().firstChild()!!.id)
             assertNull(db.errorDao().analysis("not-present"))
-            assertEquals(2, db.openHelper.readableDatabase.version)
+            assertEquals(3, db.openHelper.readableDatabase.version)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 }

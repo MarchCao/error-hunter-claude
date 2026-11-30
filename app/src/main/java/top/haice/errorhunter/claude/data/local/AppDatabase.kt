@@ -17,8 +17,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReviewStateEntity::class,
         ReviewHistoryEntity::class,
         AnalysisRecordEntity::class,
+        PracticeSessionEntity::class,
+        PrintBatchEntity::class,
+        PrintBatchItemEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,12 +37,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS practice_session (id TEXT NOT NULL PRIMARY KEY, questionId TEXT NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, stateRevision INTEGER NOT NULL, questionRevision INTEGER NOT NULL, hintUsed INTEGER NOT NULL, answerRevealed INTEGER NOT NULL, submitted INTEGER NOT NULL, responseText TEXT, finished INTEGER NOT NULL, FOREIGN KEY(questionId) REFERENCES question(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_practice_session_questionId ON practice_session(questionId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS print_batch (id TEXT NOT NULL PRIMARY KEY, childId TEXT NOT NULL, batchNo TEXT NOT NULL, createdAt INTEGER NOT NULL, filterJson TEXT NOT NULL, studentPdfPath TEXT, parentPdfPath TEXT, status TEXT NOT NULL, FOREIGN KEY(childId) REFERENCES child(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_print_batch_childId_createdAt ON print_batch(childId,createdAt)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_print_batch_batchNo ON print_batch(batchNo)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS print_batch_item (id TEXT NOT NULL PRIMARY KEY, batchId TEXT NOT NULL, questionId TEXT NOT NULL, questionRevision INTEGER NOT NULL, stateRevisionAtExport INTEGER NOT NULL, orderNo INTEGER NOT NULL, questionSnapshotJson TEXT NOT NULL, result TEXT, recordedAt INTEGER, eventId TEXT, FOREIGN KEY(batchId) REFERENCES print_batch(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(questionId) REFERENCES question(id) ON UPDATE NO ACTION ON DELETE NO ACTION)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_print_batch_item_batchId_questionId ON print_batch_item(batchId,questionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_print_batch_item_questionId ON print_batch_item(questionId)")
+            }
+        }
+
         /**
          * 正式库：不调用 fallbackToDestructiveMigration / fallbackToDestructiveMigrationOnDowngrade
          * （设计书 §6 禁止任何静默破坏性迁移）。后续版本必须提供显式 Migration 并带升级测试。
          */
         fun open(context: Context, fileName: String = FILE_NAME): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, fileName)
-                .addMigrations(MIGRATION_1_2).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 }

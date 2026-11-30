@@ -219,3 +219,31 @@ data class AnalysisRecordEntity(
     val responseJson: String?,
     val createdAt: Long,
 )
+
+@Entity(tableName = "practice_session", foreignKeys = [
+    ForeignKey(entity = QuestionEntity::class, parentColumns = ["id"], childColumns = ["questionId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("questionId")])
+data class PracticeSessionEntity(
+    @PrimaryKey val id: String, val questionId: String, val kind: String,
+    val day: String, val stateRevision: Int, val questionRevision: Int,
+    val hintUsed: Boolean, val answerRevealed: Boolean, val submitted: Boolean,
+    val responseText: String?, val finished: Boolean,
+)
+
+@Entity(tableName = "print_batch", foreignKeys = [
+    ForeignKey(entity = ChildEntity::class, parentColumns = ["id"], childColumns = ["childId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["childId", "createdAt"]), Index(value = ["batchNo"], unique = true)])
+data class PrintBatchEntity(
+    @PrimaryKey val id: String, val childId: String, val batchNo: String, val createdAt: Long,
+    val filterJson: String, val studentPdfPath: String?, val parentPdfPath: String?, val status: String,
+)
+
+@Entity(tableName = "print_batch_item", foreignKeys = [
+    ForeignKey(entity = PrintBatchEntity::class, parentColumns = ["id"], childColumns = ["batchId"], onDelete = ForeignKey.CASCADE),
+    ForeignKey(entity = QuestionEntity::class, parentColumns = ["id"], childColumns = ["questionId"], onDelete = ForeignKey.NO_ACTION)],
+    indices = [Index(value = ["batchId", "questionId"], unique = true), Index("questionId")])
+data class PrintBatchItemEntity(
+    @PrimaryKey val id: String, val batchId: String, val questionId: String, val questionRevision: Int,
+    val stateRevisionAtExport: Int, val orderNo: Int, val questionSnapshotJson: String,
+    val result: String?, val recordedAt: Long?, val eventId: String?,
+)

@@ -23,7 +23,7 @@ data class StudentPdf(val file: File, val pages: Int)
 
 /** Only accepts the student whitelist; never receives a QuestionEntity, answer or attempt. */
 class StudentPdfWriter(private val context: Context, private val images: CleanImageStore) {
-    suspend fun generate(items: List<StudentSheetItem>): StudentPdf = withContext(Dispatchers.IO) {
+    suspend fun generate(items: List<StudentSheetItem>, batchNo: String? = null): StudentPdf = withContext(Dispatchers.IO) {
         require(items.isNotEmpty() && items.size <= 50)
         val dir = File(context.cacheDir, "student-pdf")
         check(dir.isDirectory || dir.mkdirs())
@@ -77,7 +77,7 @@ class StudentPdfWriter(private val context: Context, private val images: CleanIm
                             try {
                             val canvas = page.canvas
                             canvas.drawColor(Color.WHITE)
-                            canvas.drawText("数学错题练习", MARGIN.toFloat(), 44f, header)
+                            canvas.drawText("数学错题练习" + (batchNo?.let { " · $it" } ?: ""), MARGIN.toFloat(), 44f, header)
                             canvas.drawText("第 ${item.number} 题" + if (continuation) "（续）" else "", MARGIN.toFloat(), 72f, text)
                             val bottom = if (end > line) layout.getLineBottom(end - 1) else startY
                             canvas.save()

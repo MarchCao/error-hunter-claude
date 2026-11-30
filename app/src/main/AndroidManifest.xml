@@ -21,6 +21,11 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera_paths" />
         </provider>
 
+        <provider android:name=".data.BatchFileProvider"
+            android:authorities="${applicationId}.batch" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/batch_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
