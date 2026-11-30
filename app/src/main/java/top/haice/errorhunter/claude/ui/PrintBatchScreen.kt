@@ -136,7 +136,8 @@ fun PrintBatchScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit) {
                 listOf(false,true).forEach{isParent->
                     Button(enabled=!busy,onClick={run{
                         parent=isParent;pdf=null;page=0
-                        val existing=container.batchPdfs.load(current.id,isParent)
+                        val storedPath=if(isParent)current.parentPath else current.studentPath
+                        val existing=if(storedPath!=null)container.batchPdfs.load(current.id,isParent) else null
                         val generated=existing ?: if(isParent)container.batchPdfs.parent(current.id,current.number,repo.parent(child.id,current.id))
                             else container.batchPdfs.student(current.id,current.number,repo.student(child.id,current.id))
                         repo.savePdfPath(child.id,current.id,isParent,"print-batches/${current.id}/"+(if(isParent)"parent.pdf" else "student.pdf"))

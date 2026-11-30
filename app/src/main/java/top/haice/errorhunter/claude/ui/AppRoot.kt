@@ -58,6 +58,7 @@ object Routes {
     const val STUDENT_PDF = "student-pdf"
     const val BATCHES = "print-batches"
     const val TEXTBOOKS = "textbooks"
+    const val BACKUP = "backup"
     const val ENTRY = "entry?draftId={draftId}"
     const val DETAIL = "detail/{questionId}"
 
@@ -75,6 +76,7 @@ fun AppRoot(container: AppContainer) {
                 container.repository.seedKnowledge(container.knowledgeTree)
                 container.recoverPendingAnalysisOnce()
                 container.repository.pruneUnreferencedCleanImages()
+                container.backup.pruneTemporary()
             }
             Boot.Ready
         } catch (e: CancellationException) {
@@ -192,6 +194,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onStude
                     onBatches = { nav.navigate(Routes.BATCHES) },
                 )
             }
+            composable(Routes.BACKUP) { BackupScreen(container) { nav.popBackStack() } }
             composable(Routes.TEXTBOOKS) { TextbookScreen(container,child) { nav.popBackStack() } }
             composable(Routes.BATCHES) { PrintBatchScreen(container, child) { nav.popBackStack() } }
             composable(Routes.STUDENT_PDF) {
@@ -207,7 +210,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onStude
                     onBack = { nav.popBackStack() },
                 )
             }
-            composable(Routes.ME) { MeScreen(container = container, child = child, onTextbooks = { nav.navigate(Routes.TEXTBOOKS) }) }
+            composable(Routes.ME) { MeScreen(container = container, child = child, onTextbooks = { nav.navigate(Routes.TEXTBOOKS) }, onBackup = { nav.navigate(Routes.BACKUP) }) }
         }
     }
 }

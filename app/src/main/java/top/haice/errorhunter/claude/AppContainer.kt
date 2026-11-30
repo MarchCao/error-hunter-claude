@@ -33,6 +33,7 @@ class AppContainer(private val context: Context) {
     val practice by lazy { top.haice.errorhunter.claude.data.PracticeRepository(database, repository, clock) }
     val printBatches by lazy { top.haice.errorhunter.claude.data.PrintBatchRepository(database, repository, practice, clock) }
     val batchPdfs by lazy { top.haice.errorhunter.claude.data.BatchPdfFiles(context, cleanImages) }
+    val backup by lazy { top.haice.errorhunter.claude.data.BackupManager(context,database,knowledgeTree.version) }
     val textbooks by lazy { top.haice.errorhunter.claude.data.TextbookRepository(context, database) }
     val knowledgeTree: KnowledgeTree by lazy { KnowledgeAssets.loadMathGrade5(context) }
 }
