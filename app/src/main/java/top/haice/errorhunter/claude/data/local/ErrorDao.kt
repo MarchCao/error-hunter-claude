@@ -59,6 +59,9 @@ interface ErrorDao {
     @Query("DELETE FROM question WHERE id = :id")
     suspend fun deleteQuestion(id: String): Int
 
+    @Query("SELECT cleanImagePath FROM question WHERE cleanImagePath IS NOT NULL")
+    suspend fun cleanImagePaths(): List<String>
+
     @Query("SELECT * FROM question WHERE id = :id")
     suspend fun question(id: String): QuestionEntity?
 

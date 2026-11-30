@@ -92,6 +92,9 @@ PKGDOT="top.haice.errorhunter.claude"
 # 1) 设备上的仓库层测试（同一份源码也在 JVM 上由 Robolectric 跑过，两处结果分开记录）+ Compose 端到端
 run_suite device-repository "$PKGDOT.data.ClosedLoopRepositoryTest,$PKGDOT.ui.EntryViewModelSaveFailureTest" || die "设备仓库层测试未通过"
 run_suite device-e2e "$PKGDOT.ClosedLoopE2ETest" || die "设备端到端测试未通过"
+run_suite student-pdf "$PKGDOT.StudentPdfDeviceTest" || die "学生PDF与干净题图测试未通过"
+adb exec-out run-as "$PKG" cat files/synthetic-student-pdf.png > "$OUT/synthetic-student-pdf.png"
+[ -s "$OUT/synthetic-student-pdf.png" ] || die "缺少合成PDF渲染证据"
 
 # 2) 杀进程重启（不清数据）：phaseA → force-stop → 查盘上数据库 → 真实启动 → force-stop → phaseB
 run_suite restart-phaseA "$PKGDOT.RestartPersistenceTest#phaseA_createAndConfirm" || die "重启测试 phaseA 未通过"

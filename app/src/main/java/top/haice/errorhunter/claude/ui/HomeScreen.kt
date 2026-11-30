@@ -43,7 +43,7 @@ fun HomeScreen(
         Text("你好，${child.nickname}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("home_greeting"))
 
         SectionCard(title = "录入错题") {
-            Text("手工输入题目和答案，选择知识点后确认入库。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("手工输入题目和答案，可导入独立干净题图，选择知识点后确认入库。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("home_add")) { Text("录入一道错题") }
         }
 
@@ -76,7 +76,7 @@ fun HomeScreen(
         }
 
         Text(
-            "本版本只提供：建档、手工录题、草稿找回、错题本。拍照分析、每日复习、PDF 将在后续版本提供。",
+            "本版本提供手工录题、干净题图、草稿找回、错题本及学生练习卷。拍照分析、每日复习将在后续版本提供。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("home_scope_note"),

@@ -29,6 +29,7 @@ fun ErrorBookScreen(
     child: ChildEntity,
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
+    onStudentPdf: () -> Unit,
 ) {
     val repo = container.repository
     val rows by remember(repo, child.id) { repo.observeErrorBook(child.id) }.collectAsState(initial = null)
@@ -39,6 +40,8 @@ fun ErrorBookScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("错题本", style = MaterialTheme.typography.titleLarge)
+        Button(onClick = onStudentPdf, enabled = !rows.isNullOrEmpty(),
+            modifier = Modifier.fillMaxWidth().testTag("errorbook_student_pdf")) { Text("生成学生练习卷") }
         val list = rows
         when {
             list == null -> Text("正在读取…")

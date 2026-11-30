@@ -55,6 +55,7 @@ object Routes {
     const val HOME = "home"
     const val ERROR_BOOK = "errorbook"
     const val ME = "me"
+    const val STUDENT_PDF = "student-pdf"
     const val ENTRY = "entry?draftId={draftId}"
     const val DETAIL = "detail/{questionId}"
 
@@ -68,7 +69,10 @@ fun AppRoot(container: AppContainer) {
     var boot by remember(container) { mutableStateOf<Boot>(Boot.Loading) }
     LaunchedEffect(container) {
         val result: Boot = try {
-            withContext(Dispatchers.IO) { container.repository.seedKnowledge(container.knowledgeTree) }
+            withContext(Dispatchers.IO) {
+                container.repository.seedKnowledge(container.knowledgeTree)
+                container.repository.pruneUnreferencedCleanImages()
+            }
             Boot.Ready
         } catch (e: CancellationException) {
             throw e
@@ -179,7 +183,11 @@ private fun MainNav(container: AppContainer, child: ChildEntity) {
                     child = child,
                     onOpen = { nav.navigate(Routes.detail(it)) },
                     onAdd = { nav.navigate(Routes.entry()) },
+                    onStudentPdf = { nav.navigate(Routes.STUDENT_PDF) },
                 )
+            }
+            composable(Routes.STUDENT_PDF) {
+                StudentPdfScreen(container, child) { nav.popBackStack() }
             }
             composable(
                 Routes.DETAIL,

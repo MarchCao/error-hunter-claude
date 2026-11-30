@@ -1,6 +1,12 @@
 package top.haice.errorhunter.claude.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -95,6 +101,11 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
     var errorType by rememberSaveable { mutableStateOf(init.errorType.name) }
     var needsFigure by rememberSaveable { mutableStateOf(init.needsFigure) }
     var nodeId by rememberSaveable { mutableStateOf(init.primaryNodeId) }
+    var cleanPath by rememberSaveable { mutableStateOf(init.cleanImagePath) }
+    var cleanVerified by rememberSaveable { mutableStateOf(init.cleanImageVerified) }
+    var imageBusy by remember { mutableStateOf(false) }
+    var imageError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     var discardOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -102,12 +113,33 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         DraftInput(
             stemText = stem, correctAnswer = answer, childAnswer = childAnswer,
             errorType = ErrorType.valueOf(errorType), note = note, needsFigure = needsFigure, primaryNodeId = nodeId,
+            cleanImagePath = cleanPath, cleanImageVerified = cleanVerified,
         ),
     )
 
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            imageBusy = true
+            imageError = null
+            scope.launch {
+                try {
+                    cleanPath = container.cleanImages.importFrom(uri)
+                    cleanVerified = false
+                    push()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    imageError = e.message ?: "题图导入失败"
+                } finally {
+                    imageBusy = false
+                }
+            }
+        }
+    }
+    BackHandler(enabled = imageBusy) { }
     val tree = container.knowledgeTree
     val nodeText = nodeId?.let { id -> tree.path(id).joinToString(" › ") { it.name }.ifEmpty { null } }
-    val canConfirm = ui.status == QuestionStatus.NEED_CONFIRM && ui.saveState == SaveState.Saved && !ui.confirming
+    val canConfirm = ui.status == QuestionStatus.NEED_CONFIRM && ui.saveState == SaveState.Saved && !ui.confirming && !imageBusy
 
     Column(
         modifier = Modifier
@@ -118,11 +150,11 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.flushThen(onBack) }, modifier = Modifier.testTag("entry_back")) { Text("‹ 返回") }
+            TextButton(onClick = { vm.flushThen(onBack) }, enabled = !imageBusy && !ui.confirming, modifier = Modifier.testTag("entry_back")) { Text("‹ 返回") }
             Text("录入错题", style = MaterialTheme.typography.titleLarge)
         }
         Text(
-            "题目和答案都由你输入，不拍照、不调用 AI。入库前请核对。",
+            "题目和答案由家长输入。可单独导入干净题图，不调用 AI。",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -163,12 +195,24 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             Checkbox(checked = needsFigure, onCheckedChange = { needsFigure = it; push() }, modifier = Modifier.testTag("entry_needs_figure"))
             Text("这道题要看图形或表格才能做")
         }
-        if (needsFigure) {
-            Text(
-                "本版本还不能处理题图，这样的题暂时无法入库。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
+        SectionCard(title = "学生干净题图") {
+            Text("只导入完整题面或必要图形，不得含答案、孩子作答或老师批注。换图后必须重新核对。")
+            cleanPath?.let { CleanImagePreview(container.cleanImages, it) }
+            OutlinedButton(
+                onClick = { imagePicker.launch("image/*") }, enabled = !imageBusy && !ui.confirming,
+                modifier = Modifier.fillMaxWidth().testTag("entry_pick_clean_image"),
+            ) { Text(if (imageBusy) "正在导入…" else if (cleanPath == null) "导入干净题图" else "更换干净题图") }
+            if (cleanPath != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = cleanVerified, enabled = !imageBusy && !ui.confirming,
+                        onCheckedChange = { cleanVerified = it; push() }, modifier = Modifier.testTag("entry_verify_clean_image"))
+                    Text("我已核对：题图完整，不含答案、作答和批注")
+                }
+                TextButton(enabled = !imageBusy && !ui.confirming, onClick = {
+                    cleanPath = null; cleanVerified = false; push()
+                }) { Text("移除题图") }
+            }
+            imageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
 
         Text("知识点", style = MaterialTheme.typography.titleMedium)
@@ -210,7 +254,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             modifier = Modifier.fillMaxWidth().testTag("entry_confirm"),
         ) { Text("核对无误，确认入库") }
         if (ui.draftId != null) {
-            OutlinedButton(onClick = { discardOpen = true }, modifier = Modifier.fillMaxWidth().testTag("entry_discard")) {
+            OutlinedButton(onClick = { discardOpen = true }, enabled = !imageBusy && !ui.confirming, modifier = Modifier.fillMaxWidth().testTag("entry_discard")) {
                 Text("放弃这份草稿")
             }
         }

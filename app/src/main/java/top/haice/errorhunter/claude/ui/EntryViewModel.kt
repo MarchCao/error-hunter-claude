@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,12 +80,13 @@ class EntryViewModel(
     }
 
     fun onFormChanged(form: DraftInput) {
+        if (_ui.value.confirming || _ui.value.discarded || _ui.value.confirmedId != null) return
         latest = form
         _ui.update { it.copy(saveState = SaveState.Saving, message = null, leaveBlocked = false) }
         pending?.cancel()
         pending = viewModelScope.launch {
             delay(SAVE_DEBOUNCE_MS)
-            flush()
+            withContext(NonCancellable) { flush() }
         }
     }
 
@@ -111,6 +114,7 @@ class EntryViewModel(
         return try {
             when (val r = repo.saveDraft(childId, s.draftId, form)) {
                 is DraftSaveResult.Saved -> {
+                    _ui.update { it.copy(draftId = r.questionId) }
                     val blockers = repo.confirmBlockers(r.questionId)
                     val current = latest == form
                     _ui.update {

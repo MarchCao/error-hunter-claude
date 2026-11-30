@@ -1,6 +1,11 @@
 package top.haice.errorhunter.claude.data
 
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import top.haice.errorhunter.claude.domain.QuestionGate
+import top.haice.errorhunter.claude.domain.StudentSheet
+import top.haice.errorhunter.claude.domain.StudentSheetItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -30,7 +35,7 @@ import top.haice.errorhunter.claude.domain.ReviewSource
 import top.haice.errorhunter.claude.domain.StemNormalizer
 import java.util.UUID
 
-/** 家长在「录入错题」页填写的内容（无图手工录入）。 */
+/** 家长在「录入错题」页填写的内容（手工录入，可独立导入干净题图）。 */
 data class DraftInput(
     val stemText: String = "",
     val correctAnswer: String = "",
@@ -39,13 +44,15 @@ data class DraftInput(
     val errorType: ErrorType = ErrorType.UNKNOWN,
     /** 家长对错误的描述（可空）。 */
     val note: String = "",
-    /** 这道题是否依赖图形/表格；本切片没有图片流程，勾选后不能确认入库。 */
+    /** 这道题是否依赖图形/表格；勾选后必须有家长确认的干净题图。 */
     val needsFigure: Boolean = false,
     val primaryNodeId: String? = null,
+    val cleanImagePath: String? = null,
+    val cleanImageVerified: Boolean = false,
 ) {
     val isBlank: Boolean
         get() = stemText.isBlank() && correctAnswer.isBlank() && childAnswer.isBlank() &&
-            note.isBlank() && primaryNodeId == null && errorType == ErrorType.UNKNOWN && !needsFigure
+            note.isBlank() && primaryNodeId == null && errorType == ErrorType.UNKNOWN && !needsFigure && cleanImagePath == null
 }
 
 data class DraftSnapshot(
@@ -95,6 +102,7 @@ class ErrorRepository(
     private val clock: FamilyClock,
     private val faults: FaultInjector = FaultInjector.NONE,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val cleanImages: CleanImageStore? = null,
 ) {
     private val dao = db.errorDao()
 
@@ -151,6 +159,10 @@ class ErrorRepository(
 
     // ------------------------------------------------------------------ draft
 
+    suspend fun pruneUnreferencedCleanImages() {
+        cleanImages?.pruneUnreferenced(dao.cleanImagePaths().toSet())
+    }
+
     fun observeDrafts(childId: String): Flow<List<QuestionEntity>> = dao.observeDrafts(childId)
 
     suspend fun loadDraft(questionId: String): DraftSnapshot? {
@@ -168,6 +180,8 @@ class ErrorRepository(
                 note = card?.observedError.orEmpty(),
                 needsFigure = q.needsCleanImage,
                 primaryNodeId = q.primaryNodeId,
+                cleanImagePath = q.cleanImagePath,
+                cleanImageVerified = q.cleanImageVerified,
             ),
             status = q.statusEnum(),
             revision = q.revision,
@@ -189,6 +203,9 @@ class ErrorRepository(
                 return@withTransaction DraftSaveResult.AlreadyConfirmed(existing.id)
             }
 
+            require(existing == null || existing.childId == childId) { "草稿不属于当前孩子" }
+            val image = input.cleanImagePath
+            if (image != null) require(isCleanImage(image, existing?.id)) { "题图不可用，请重新导入" }
             val nodeId = input.primaryNodeId?.takeIf { dao.node(it) != null }
             val stem = input.stemText.trim()
             val answer = input.correctAnswer.trim().ifEmpty { null }
@@ -207,6 +224,7 @@ class ErrorRepository(
             var q = base.copy(
                 primaryNodeId = nodeId, stemText = stem, correctAnswer = answer,
                 needsCleanImage = input.needsFigure, textHash = StemNormalizer.textHash(stem),
+                cleanImagePath = image, cleanImageVerified = image != null && input.cleanImageVerified,
                 updatedAt = now, revision = if (existing == null) 0 else existing.revision + 1,
             )
             val facts = nodeId?.let { dao.node(it) }?.let { NodeFacts(it.isLeaf, it.verified, it.active) }
@@ -367,18 +385,45 @@ class ErrorRepository(
 
     private fun facts(n: KnowledgeNodeEntity) = NodeFacts(isLeaf = n.isLeaf, verified = n.verified, active = n.active)
 
-    private fun candidate(q: QuestionEntity, node: NodeFacts?) = ConfirmCandidate(
+    private suspend fun candidate(q: QuestionEntity, node: NodeFacts?) = ConfirmCandidate(
         status = q.statusEnum(),
         source = q.sourceEnum(),
         archived = q.archivedAt != null,
         stemText = q.stemText,
         correctAnswer = q.correctAnswer,
         needsCleanImage = q.needsCleanImage,
-        hasCleanImage = q.cleanImagePath != null,
+        hasCleanImage = isCleanImage(q.cleanImagePath, q.id),
         cleanImageVerified = q.cleanImageVerified,
         primaryNodeId = q.primaryNodeId,
         node = node,
     )
+
+    /** Exact allow-list plus file hash and explicit separation from evidence. */
+    private suspend fun isCleanImage(path: String?, questionId: String?): Boolean {
+        val file = withContext(Dispatchers.IO) { cleanImages?.verifiedFile(path) } ?: return false
+        val attempt = questionId?.let { dao.firstAttempt(it) } ?: return true
+        return runCatching {
+            val paths = org.json.JSONArray(attempt.originalImagePathsJson)
+            val hashes = org.json.JSONArray(attempt.imageHashesJson)
+            (0 until paths.length()).none { paths.optString(it) == path } &&
+                (0 until hashes.length()).none { hashes.optString(it).equals(file.nameWithoutExtension, ignoreCase = true) }
+        }.getOrDefault(false)
+    }
+
+    /** Re-read selected records in one transaction; fail closed, never silently drop a selected question. */
+    suspend fun studentSheet(childId: String, questionIds: Set<String>): List<StudentSheetItem> = db.withTransaction {
+        require(questionIds.isNotEmpty() && questionIds.size <= 50) { "请选择1～50道错题" }
+        questionIds.map { id ->
+            val q = dao.question(id)?.takeIf { it.childId == childId } ?: error("题目不存在或不属于当前孩子")
+            val node = q.primaryNodeId?.let { dao.node(it) }
+            require(node != null && node.active && node.verified && node.isLeaf) { "第 ${q.displayNo} 题的知识点待核对" }
+            val imageValid = isCleanImage(q.cleanImagePath, q.id)
+            require(!q.cleanImageVerified || imageValid) { "第 ${q.displayNo} 题已确认的题图缺失或损坏" }
+            val gate = QuestionGate(q.statusEnum(), q.sourceEnum(), q.archivedAt != null, q.primaryNodeId,
+                q.correctAnswer, q.stemText, q.needsCleanImage, imageValid, q.cleanImageVerified)
+            StudentSheet.project(gate, q.displayNo, q.cleanImagePath)
+        }.sortedBy { it.number }
+    }
 
     companion object {
         const val GRADE = 5

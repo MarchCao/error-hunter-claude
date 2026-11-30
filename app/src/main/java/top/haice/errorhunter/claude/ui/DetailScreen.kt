@@ -74,6 +74,7 @@ fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit
                 )
                 SectionCard(title = "题目") {
                     Text(q.stemText.ifBlank { "（无题面）" }, modifier = Modifier.testTag("detail_stem"))
+                    q.cleanImagePath?.let { CleanImagePreview(container.cleanImages, it) }
                     LabeledValue("正确答案", q.correctAnswer, tag = "detail_answer")
                     LabeledValue("孩子当时的答案", d.attempt?.originalAnswer, tag = "detail_child_answer")
                 }
