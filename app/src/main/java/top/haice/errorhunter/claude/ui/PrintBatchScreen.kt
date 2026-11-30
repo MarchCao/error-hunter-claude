@@ -46,6 +46,7 @@ fun PrintBatchScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit) {
     var results by remember{mutableStateOf(emptyMap<String,ReviewResult>())}
     var node by remember{mutableStateOf<String?>(null)}
     var filter by remember{mutableStateOf("手选")}
+    var practiceKind by remember{mutableStateOf(PracticeKind.SCHEDULED)}
     var picker by remember{mutableStateOf(false)}
     var parent by remember{mutableStateOf(false)}
     var pdf by remember{mutableStateOf<StudentPdf?>(null)}
@@ -101,6 +102,12 @@ fun PrintBatchScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit) {
                     TextButton(enabled=!busy,onClick={picker=true}){Text("按知识点")}
                     TextButton(enabled=!busy,onClick={selected=emptySet();filter="手选"}){Text("清空")}
                 }
+                Text("纸面练习类型（批次创建后固定）")
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    listOf(PracticeKind.SCHEDULED to "正式复测",PracticeKind.IMMEDIATE to "当天订正",PracticeKind.FREE to "自由练习").forEach{(k,label)->
+                        FilterChip(selected=practiceKind==k,enabled=!busy,onClick={practiceKind=k},label={Text(label)})
+                    }
+                }
                 Text("筛选：$filter · 已选 ${selected.size} / 50")
                 candidates.forEach{q->
                     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
@@ -110,7 +117,7 @@ fun PrintBatchScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit) {
                     }
                 }
                 Button(enabled=!busy&&selected.isNotEmpty(),onClick={run{
-                    batch=repo.create(child.id,selected,container.knowledgeTree.leafOrder(),filter)
+                    batch=repo.create(child.id,selected,container.knowledgeTree.leafOrder(),filter,practiceKind)
                     results=emptyMap();pdf=null;message="批次快照已创建";batches=repo.batches(child.id)
                 }},modifier=Modifier.fillMaxWidth().testTag("batch_create")){Text("创建同编号双版批次")}
             }
@@ -124,6 +131,7 @@ fun PrintBatchScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit) {
             }
         }else{
             Text("批次 ${current.number} · ${current.items.size} 道",modifier=Modifier.testTag("batch_number"))
+            Text(when(current.kind){PracticeKind.SCHEDULED->"正式复测（仅到期且版本一致时晋级）";PracticeKind.IMMEDIATE->"当天订正（仅记录历史）";else->"自由练习（仅记录历史）"})
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 listOf(false,true).forEach{isParent->
                     Button(enabled=!busy,onClick={run{
@@ -159,7 +167,7 @@ fun PrintBatchScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit) {
                 }
             }
             SectionCard(title="纸面批改"){
-                Text("只有实际到期且状态版本一致的题会推进正式复测；提前完成、旧批次仅记历史。纸面不占APP每日配额。")
+                Text("只有正式复测类型、实际到期且状态版本一致的题会晋级；提前完成、自由练习、当天订正、旧批次仅记历史。纸面不占APP每日配额。")
                 current.items.forEach{item->
                     Text("第 ${item.number} 题："+item.stem.take(100))
                     if(item.result!=null)Text("已登记："+(paperOptions.firstOrNull{it.first.name==item.result}?.second?:"已记录"))

@@ -160,6 +160,19 @@ class C3DeviceTest {
         }
     }
 
+    @Test fun paperFreePracticeDoesNotAdvanceEvenIfDue()=runBlocking {
+        fixture{f->
+            val id=f.add()
+            f.day(1)
+            val batch=f.batches.create(f.child,setOf(id),f.tree.leafOrder(),"手选",PracticeKind.FREE)
+            assertEquals(PracticeKind.FREE,f.batches.get(f.child,batch.id).kind)
+            assertEquals(Disposition.HISTORY_ONLY_NOT_FORMAL,
+                f.batches.record(f.child,batch.id,mapOf(batch.items.single().id to ReviewResult.INDEPENDENT_CORRECT)).single())
+            assertEquals(0,f.state(id).stage)
+            assertEquals(3,f.practice.queue(f.child,PracticeKind.SCHEDULED).remaining)
+        }
+    }
+
     @Test fun pinChangeAndDisableRequireOriginalAndNeverStorePlainText()=runBlocking {
         // Use the real Android provider on the test device.
         val store=ParentPinStore(context)

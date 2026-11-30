@@ -10,7 +10,7 @@ import java.util.UUID
 data class ParentSheetItem(val number:Int,val stem:String,val cleanImagePath:String?,
     val answer:String,val steps:String,val error:String,val cause:String,val action:String)
 data class PrintItemView(val id:String,val number:Int,val stem:String,val result:String?,val stateRevision:Int)
-data class PrintBatchView(val id:String,val number:String,val items:List<PrintItemView>,val studentPath:String?,val parentPath:String?)
+data class PrintBatchView(val id:String,val number:String,val items:List<PrintItemView>,val studentPath:String?,val parentPath:String?,val kind:PracticeKind)
 data class PrintCandidate(val id:String,val number:Int,val stem:String,val nodeId:String?,val nextDate:LocalDate?,val mastered:Boolean)
 
 class PrintBatchRepository(private val db:AppDatabase,private val errors:ErrorRepository,private val practice:PracticeRepository,private val clock:FamilyClock) {
@@ -24,13 +24,13 @@ class PrintBatchRepository(private val db:AppDatabase,private val errors:ErrorRe
             PrintCandidate(q.id,item.number,item.stem,q.primaryNodeId,state.nextReviewDate,state.status==ReviewStatus.MASTERED)
         }
     }
-    suspend fun create(childId:String,ids:Set<String>,order:Map<String,Int>,filter:String):PrintBatchView = db.withTransaction {
-        require(ids.isNotEmpty()&&ids.size<=50)
+    suspend fun create(childId:String,ids:Set<String>,order:Map<String,Int>,filter:String,kind:PracticeKind=PracticeKind.SCHEDULED):PrintBatchView = db.withTransaction {
+        require(ids.isNotEmpty()&&ids.size<=50&&kind!=PracticeKind.NEW_ERROR)
         val sorted=ids.map{id->dao.question(id)?.takeIf{it.childId==childId}?:error("题目不存在")}
             .sortedWith(compareBy<QuestionEntity>{it.primaryNodeId?.let { n -> order[n] } ?: Int.MAX_VALUE}.thenBy{it.displayNo})
         val id=UUID.randomUUID().toString()
         val batch=PrintBatchEntity(id,childId,"B-"+id.take(12),clock.nowMillis(),
-            JSONObject().put("filter",filter).toString(),null,null,"READY")
+            JSONObject().put("filter",filter).put("kind",kind.name).toString(),null,null,"READY")
         dao.insertPrintBatch(batch)
         val items=sorted.mapIndexed{i,q->
             val safe=errors.studentSheet(childId,setOf(q.id)).single()
@@ -49,7 +49,8 @@ class PrintBatchRepository(private val db:AppDatabase,private val errors:ErrorRe
     private fun image(s:JSONObject)=s.optString("image").takeIf{it.isNotBlank()&&it!="null"}
     private fun view(b:PrintBatchEntity,items:List<PrintBatchItemEntity>)=PrintBatchView(b.id,b.batchNo,
         items.map{val s=JSONObject(it.questionSnapshotJson);PrintItemView(it.id,s.getInt("number"),s.getString("stem"),it.result,it.stateRevisionAtExport)},
-        b.studentPdfPath,b.parentPdfPath)
+        b.studentPdfPath,b.parentPdfPath,batchKind(b))
+    private fun batchKind(b:PrintBatchEntity)=PracticeKind.valueOf(JSONObject(b.filterJson).optString("kind",PracticeKind.SCHEDULED.name))
     private suspend fun owned(childId:String,id:String)=dao.printBatch(id)?.takeIf{it.childId==childId}?:error("批次不存在")
     suspend fun batches(childId:String):List<PrintBatchView> = db.withTransaction {dao.printBatches(childId).map{view(it,dao.printItems(it.id))}}
     suspend fun get(childId:String,id:String):PrintBatchView = db.withTransaction{view(owned(childId,id),dao.printItems(id))}
@@ -73,7 +74,7 @@ class PrintBatchRepository(private val db:AppDatabase,private val errors:ErrorRe
     }
     /** All selected paper results are committed together, with immutable batch revision and event id. */
     suspend fun record(childId:String,id:String,results:Map<String,ReviewResult>):List<Disposition> = db.withTransaction {
-        owned(childId,id)
+        val batch=owned(childId,id)
         val items=dao.printItems(id)
         require(results.keys.all{k->items.any{it.id==k}})
         val out=mutableListOf<Disposition>()
@@ -84,7 +85,7 @@ class PrintBatchRepository(private val db:AppDatabase,private val errors:ErrorRe
             val q=dao.question(item.questionId)?.takeIf{it.childId==childId}?:error("批次题目不存在")
             val state=dao.reviewState(q.id)?.toDomain()?:error("复习状态不存在")
             val valid=q.statusEnum()==QuestionStatus.CONFIRMED&&q.archivedAt==null&&q.revision==item.questionRevision
-            val kind=PracticeKind.SCHEDULED
+            val kind=batchKind(batch)
             val ev=ReviewEvent(ReviewEngine.paperEventId(item.id),q.id,ReviewSource.PAPER,kind,result,
                 hintUsed=result==ReviewResult.HINT_CORRECT,reviewedAtMillis=clock.nowMillis(),
                 batchItemId=item.id,expectedStateRevision=if(valid)item.stateRevisionAtExport else -1)
