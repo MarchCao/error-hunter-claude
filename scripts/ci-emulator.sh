@@ -46,7 +46,13 @@ adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install -r -t "$APK" | tee "$OUT/install-app.txt"
 adb install -r -t "$TEST_APK" | tee "$OUT/install-test.txt"
 REMOTE_PATH="$(adb shell pm path "$PKG" | head -1 | sed 's/^package://' | tr -d '\r')"
-adb pull "$REMOTE_PATH" "$OUT/installed-base.apk" >/dev/null
+# Android 7 restricts direct shell traversal of /data/app. The installed
+# application UID can read its own source APK. Preserve the same hash gate.
+if ! adb pull "$REMOTE_PATH" "$OUT/installed-base.apk" >/dev/null 2>&1; then
+  rm -f "$OUT/installed-base.apk"
+  adb exec-out run-as "$PKG" cat "$REMOTE_PATH" > "$OUT/installed-base.apk" || die "无法读取设备已安装APK"
+fi
+[ -s "$OUT/installed-base.apk" ] || die "设备APK为空"
 INSTALLED_SHA="$(sha256sum "$OUT/installed-base.apk" | cut -d' ' -f1)"
 rm -f "$OUT/installed-base.apk"
 say "本地 APK sha256   : $LOCAL_SHA"

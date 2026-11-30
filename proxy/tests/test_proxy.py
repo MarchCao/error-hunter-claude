@@ -130,3 +130,39 @@ class ProxyTests(unittest.TestCase):
         self.assertIn("data:image/jpeg;base64,", str(payload))
         self.assertNotIn("PRIVATE_CHILD", str(payload))
         self.assertNotIn(self.req["request_id"], str(payload))
+
+    def test_catalog_shares_budget_and_idempotency_and_only_selected_pages(self):
+        rid = self.req["request_id"]
+        catalog_req = {"request_id": rid, "schema_version": 1, "knowledge_tree_version": "test-v1",
+            "textbook": {"subject_id": "math", "grade": 5, "semester": 1, "publisher": "synthetic", "edition": None},
+            "pages": [{"pdf_page_index": 2, "image": {"mime":"image/jpeg","base64":self.req["images"][0]["base64"]}}],
+            "knowledge_candidates": [n | {"aliases": []} for n in self.req["candidate_nodes"]]}
+        async def catalog_upstream(cfg, req):
+            self.calls += 1
+            payload = make_payload(cfg, req)
+            assert len(req["images"]) == 1
+            assert req["catalog"]["pdf_page_indices"] == [2]
+            assert rid not in str(payload)
+            result = {"chapters":[{"name":"合成目录","printed_page":None,"confidence":0.8,
+                "knowledge_node_ids":[req["candidate_nodes"][0]["id"]],"sections":[]}],"unrecognized_items":[]}
+            return {"model":cfg.qwen_model,"usage":{"prompt_tokens":100,"completion_tokens":100},
+                "choices":[{"finish_reason":"stop","message":{"content":json.dumps(result)}}]}
+        with self.client(upstream=catalog_upstream) as c:
+            self.assertEqual(c.post("/v1/analyze-textbook-catalog",json=catalog_req).status_code,401)
+            response = c.post("/v1/analyze-textbook-catalog",headers=AUTH,json=catalog_req)
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertEqual(response.json()["catalog"]["chapters"][0]["printed_page"],None)
+            self.assertEqual(response.json()["source"],"real")
+            self.assertEqual(c.post("/v1/analyze",headers=AUTH,json=self.req).status_code,409)
+            self.assertEqual(self.calls,1)
+            bad = catalog_req | {"request_id":str(uuid4()),"pages":catalog_req["pages"]*2}
+            self.assertEqual(c.post("/v1/analyze-textbook-catalog",headers=AUTH,json=bad).status_code,400)
+            self.assertEqual(self.calls,1)
+
+    def test_catalog_rejects_unknown_nodes_and_nested_overflow(self):
+        from ehproxy.catalog import validate_catalog_result
+        entry = {"name":"chapter","printed_page":1,"confidence":0.5,"knowledge_node_ids":[],"sections":[]}
+        for bad in [entry | {"knowledge_node_ids":["unknown"]}, entry | {"printed_page":0},
+                    entry | {"confidence":1.1}, entry | {"sections":[entry | {"sections":[entry | {"sections":[entry]}]}]}]:
+            with self.assertRaises(ContractError):
+                validate_catalog_result({"chapters":[bad],"unrecognized_items":[]},set())

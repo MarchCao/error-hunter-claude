@@ -12,6 +12,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from .budget import Budget, LimitError
+from . import catalog
 from .config import Config
 from .contract import ContractError, load_json, validate_request, validate_response
 
@@ -45,10 +46,12 @@ def valid_config(cfg):
 def make_payload(cfg, req):
     data = {"knowledge_tree_version": req["knowledge_tree_version"], "candidate_nodes": req["candidate_nodes"],
             "parent_note": req["parent_note"], "roles": [im["role"] for im in req["images"]]}
+    if "catalog" in req:
+        data = req["catalog"]
     content = [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
     content.extend({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + im["base64"]}} for im in req["images"])
     payload = {"model": cfg.qwen_model, "stream": False, "max_tokens": cfg.max_output_tokens,
-               "enable_thinking": False, "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": content}]}
+               "enable_thinking": False, "messages": [{"role": "system", "content": catalog.PROMPT if "catalog" in req else PROMPT}, {"role": "user", "content": content}]}
     if cfg.qwen_json_mode:
         payload["response_format"] = {"type": "json_object"}
     return payload
@@ -87,7 +90,9 @@ def create_app(cfg=None, upstream=None):
                 "pricing_confirmed": cfg.pricing_confirmed, "upstream_verified": False}
 
     @app.post("/v1/analyze")
+    @app.post("/v1/analyze-textbook-catalog")
     async def analyze(request: Request):
+        is_catalog = request.url.path == "/v1/analyze-textbook-catalog"
         rid = None
         auth = request.headers.get("authorization", "")
         if not cfg.token_configured or not hmac.compare_digest(auth.encode(), ("Bearer " + cfg.app_access_token).encode()):
@@ -102,7 +107,7 @@ def create_app(cfg=None, upstream=None):
                 buf.extend(chunk)
                 if len(buf) > cfg.max_body_bytes:
                     return error(rid, 413, "body_too_large", "请求过大")
-            req = await asyncio.to_thread(lambda: validate_request(load_json(bytes(buf)), cfg))
+            req = await asyncio.to_thread(lambda: (catalog.validate_catalog_request if is_catalog else validate_request)(load_json(bytes(buf)), cfg))
             rid = req["request_id"]
         except ContractError as e:
             return error(rid, 413 if e.status == 413 else 400, e.rule, "请求不符合契约")
@@ -110,6 +115,8 @@ def create_app(cfg=None, upstream=None):
             return error(rid, 400, "invalid_request", "请求无法读取")
         # Conservative text-byte upper estimate + configured visual reserve per image; not a provider hard cap.
         text_bytes = len(PROMPT.encode()) + len(json.dumps(req["candidate_nodes"], ensure_ascii=False).encode()) + len(req["parent_note"].encode()) + 1024
+        if is_catalog:
+            text_bytes = len(catalog.PROMPT.encode()) + len(json.dumps(req["catalog"], ensure_ascii=False).encode()) + 1024
         reserve_input = text_bytes + max(16384, cfg.image_tokens_reserve) * len(req["images"])
         try:
             await asyncio.to_thread(budget.reserve, rid, reserve_input, cfg.max_output_tokens + 16)
@@ -136,7 +143,14 @@ def create_app(cfg=None, upstream=None):
                         "model": model, "prompt_version": PROMPT_VERSION, "usage": {
                             "input_tokens": tokens[0], "output_tokens": tokens[1],
                             "estimated_cost_cny": budget.cost(*tokens)/1_000_000}, "analysis": result}
-            validated = validate_response(envelope, rid, {n["id"] for n in req["candidate_nodes"]})
+            allowed = {n["id"] for n in req["candidate_nodes"]}
+            if is_catalog:
+                envelope["prompt_version"] = catalog.PROMPT_VERSION
+                envelope.pop("analysis")
+                envelope["catalog"] = catalog.validate_catalog_result(result, allowed)
+                validated = envelope
+            else:
+                validated = validate_response(envelope, rid, allowed)
             status = "success"
             reply = JSONResponse(validated)
         except (TimeoutError, httpx.TimeoutException):
