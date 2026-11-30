@@ -29,6 +29,8 @@ class Config:
     output_price_cny_per_mtok: float = 30.0
     qwen_json_mode: bool = False
     mock_mode: bool = False
+    pricing_confirmed: bool = False
+    real_analysis_enabled: bool = False
     usage_db_path: str = "./usage.sqlite3"
     max_image_bytes: int = 5 * 1024 * 1024
     max_total_image_bytes: int = 10 * 1024 * 1024
@@ -104,6 +106,10 @@ class Config:
                 daily_v = float(daily.strip())
             except ValueError:
                 problems.append("DAILY_BUDGET_CNY 不是合法数值")
+        if _truthy(env.get("PRICING_CONFIRMED")):
+            for key in ("INPUT_PRICE_CNY_PER_MTOK", "OUTPUT_PRICE_CNY_PER_MTOK"):
+                if not (env.get(key) or "").strip():
+                    problems.append(f"{key} 必须显式配置")
         return cls(
             dashscope_api_key=env.get("DASHSCOPE_API_KEY", ""),
             qwen_base_url=env.get("QWEN_BASE_URL", ""),
@@ -115,6 +121,8 @@ class Config:
             output_price_cny_per_mtok=num("OUTPUT_PRICE_CNY_PER_MTOK", 30.0, float),
             qwen_json_mode=_truthy(env.get("QWEN_JSON_MODE")),
             mock_mode=_truthy(env.get("MOCK_MODE")),  # 默认 false
+            pricing_confirmed=_truthy(env.get("PRICING_CONFIRMED")),
+            real_analysis_enabled=_truthy(env.get("REAL_ANALYSIS_ENABLED")),
             usage_db_path=env.get("USAGE_DB_PATH", "./usage.sqlite3"),
             max_image_bytes=num("MAX_IMAGE_BYTES", 5 * 1024 * 1024, int),
             max_total_image_bytes=num("MAX_TOTAL_IMAGE_BYTES", 10 * 1024 * 1024, int),
