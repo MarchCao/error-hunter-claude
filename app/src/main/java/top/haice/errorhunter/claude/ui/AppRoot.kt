@@ -57,6 +57,7 @@ object Routes {
     const val ME = "me"
     const val STUDENT_PDF = "student-pdf"
     const val BATCHES = "print-batches"
+    const val TEXTBOOKS = "textbooks"
     const val ENTRY = "entry?draftId={draftId}"
     const val DETAIL = "detail/{questionId}"
 
@@ -159,6 +160,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onStude
                     child = child,
                     onAdd = { nav.navigate(Routes.entry()) },
                     onStudent = onStudent,
+                    onTextbooks = { nav.navigate(Routes.TEXTBOOKS) },
                     onOpenDraft = { nav.navigate(Routes.entry(it)) },
                     onOpenErrorBook = { nav.navigate(Routes.ERROR_BOOK) { popUpTo(Routes.HOME); launchSingleTop = true } },
                 )
@@ -190,6 +192,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onStude
                     onBatches = { nav.navigate(Routes.BATCHES) },
                 )
             }
+            composable(Routes.TEXTBOOKS) { TextbookScreen(container,child) { nav.popBackStack() } }
             composable(Routes.BATCHES) { PrintBatchScreen(container, child) { nav.popBackStack() } }
             composable(Routes.STUDENT_PDF) {
                 StudentPdfScreen(container, child) { nav.popBackStack() }
@@ -204,7 +207,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onStude
                     onBack = { nav.popBackStack() },
                 )
             }
-            composable(Routes.ME) { MeScreen(container = container, child = child) }
+            composable(Routes.ME) { MeScreen(container = container, child = child, onTextbooks = { nav.navigate(Routes.TEXTBOOKS) }) }
         }
     }
 }

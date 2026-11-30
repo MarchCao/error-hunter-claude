@@ -97,6 +97,7 @@ run_suite original-evidence "$PKGDOT.EvidenceDeviceTest" || die "原始作答图
 run_suite ai-client "$PKGDOT.AiDeviceTest" || die "AI客户端或迁移测试未通过"
 run_suite c3 "$PKGDOT.C3DeviceTest" || die "C3 练习、PIN、打印批次测试未通过"
 run_suite student-role "$PKGDOT.StudentRoleDeviceTest" || die "学生角色隔离测试未通过"
+run_suite textbook "$PKGDOT.TextbookDeviceTest" || die "教材测试未通过"
 adb exec-out run-as "$PKG" cat files/synthetic-student-pdf.png > "$OUT/synthetic-student-pdf.png"
 [ -s "$OUT/synthetic-student-pdf.png" ] || die "缺少合成PDF渲染证据"
 

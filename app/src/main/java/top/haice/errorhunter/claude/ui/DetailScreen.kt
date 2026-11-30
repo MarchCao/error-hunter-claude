@@ -113,6 +113,8 @@ fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                val child by remember(container) { container.repository.observeChild() }.collectAsState(initial = null)
+                child?.takeIf { it.id == q.childId }?.let { TextbookReview(container,it.id,it.term,q.primaryNodeId,true) }
                 SectionCard(title = "复习计划") {
                     val r = d.review?.toDomain()
                     if (r == null) {

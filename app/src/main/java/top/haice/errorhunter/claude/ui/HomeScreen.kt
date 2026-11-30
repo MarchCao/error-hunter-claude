@@ -30,6 +30,7 @@ fun HomeScreen(
     child: ChildEntity,
     onAdd: () -> Unit,
     onStudent: () -> Unit,
+    onTextbooks: () -> Unit,
     onOpenDraft: (String) -> Unit,
     onOpenErrorBook: () -> Unit,
 ) {
@@ -81,6 +82,7 @@ fun HomeScreen(
             Button(onClick = onStudent, modifier = Modifier.fillMaxWidth().testTag("home_student")) { Text("进入学生模式") }
         }
 
+        OutlinedButton(onClick = onTextbooks, modifier = Modifier.fillMaxWidth().testTag("home_textbooks")) { Text("我的教材") }
         Text(
             "本版本提供手工录题、干净题图、草稿找回、错题本及学生练习卷。拍照和相册已接入，AI分析需先配置代理，学生模式独立复习，家长可以登记纸面练习结果。",
             style = MaterialTheme.typography.bodySmall,

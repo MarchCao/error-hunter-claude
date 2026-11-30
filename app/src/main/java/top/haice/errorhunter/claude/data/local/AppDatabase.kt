@@ -20,12 +20,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PracticeSessionEntity::class,
         PrintBatchEntity::class,
         PrintBatchItemEntity::class,
+        TextbookEntity::class,
+        TextbookChapterEntity::class,
+        TextbookMappingEntity::class,
+        CurrentTextbookEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun errorDao(): ErrorDao
+    abstract fun textbookDao(): TextbookDao
 
     companion object {
         const val FILE_NAME = "error_hunter.db"
@@ -50,12 +55,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3,4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS textbook (id TEXT NOT NULL PRIMARY KEY, bookId TEXT NOT NULL, term INTEGER NOT NULL, title TEXT NOT NULL, publisher TEXT NOT NULL, edition TEXT NOT NULL, isbn TEXT NOT NULL, fileHash TEXT NOT NULL, pageCount INTEGER NOT NULL, firstBodyIndex INTEGER, seedRevision INTEGER NOT NULL, archived INTEGER NOT NULL, lastPage INTEGER NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_textbook_fileHash ON textbook(fileHash)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS textbook_chapter (id TEXT NOT NULL PRIMARY KEY, textbookId TEXT NOT NULL, chapterCode TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, orderNo INTEGER NOT NULL, printedStart INTEGER, printedEnd INTEGER, startIndex INTEGER, endIndex INTEGER, FOREIGN KEY(textbookId) REFERENCES textbook(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_textbook_chapter_textbookId_orderNo ON textbook_chapter(textbookId,orderNo)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_textbook_chapter_textbookId_chapterCode ON textbook_chapter(textbookId,chapterCode)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS textbook_mapping (id TEXT NOT NULL PRIMARY KEY, textbookId TEXT NOT NULL, nodeId TEXT NOT NULL, chapterCode TEXT, startIndex INTEGER NOT NULL, endIndex INTEGER NOT NULL, printedStart INTEGER, printedEnd INTEGER, source TEXT NOT NULL, confirmed INTEGER NOT NULL, FOREIGN KEY(textbookId) REFERENCES textbook(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(nodeId) REFERENCES knowledge_node(id) ON UPDATE NO ACTION ON DELETE NO ACTION)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_textbook_mapping_textbookId_nodeId_startIndex_endIndex ON textbook_mapping(textbookId,nodeId,startIndex,endIndex)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_textbook_mapping_nodeId ON textbook_mapping(nodeId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS child_current_textbook (childId TEXT NOT NULL, term INTEGER NOT NULL, textbookId TEXT NOT NULL, PRIMARY KEY(childId,term), FOREIGN KEY(childId) REFERENCES child(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(textbookId) REFERENCES textbook(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_child_current_textbook_textbookId ON child_current_textbook(textbookId)")
+            }
+        }
+
         /**
          * 正式库：不调用 fallbackToDestructiveMigration / fallbackToDestructiveMigrationOnDowngrade
          * （设计书 §6 禁止任何静默破坏性迁移）。后续版本必须提供显式 Migration 并带升级测试。
          */
         fun open(context: Context, fileName: String = FILE_NAME): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, fileName)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     }
 }

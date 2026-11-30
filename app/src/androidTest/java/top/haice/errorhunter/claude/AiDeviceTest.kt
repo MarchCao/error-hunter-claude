@@ -157,7 +157,7 @@ class AiDeviceTest {
         try {
             assertEquals("old-child", db.errorDao().firstChild()!!.id)
             assertNull(db.errorDao().analysis("not-present"))
-            assertEquals(3, db.openHelper.readableDatabase.version)
+            assertEquals(4, db.openHelper.readableDatabase.version)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 }

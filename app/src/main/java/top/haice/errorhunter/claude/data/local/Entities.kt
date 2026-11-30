@@ -247,3 +247,30 @@ data class PrintBatchItemEntity(
     val stateRevisionAtExport: Int, val orderNo: Int, val questionSnapshotJson: String,
     val result: String?, val recordedAt: Long?, val eventId: String?,
 )
+
+@Entity(tableName="textbook", indices=[Index(value=["fileHash"],unique=true)])
+data class TextbookEntity(
+    @PrimaryKey val id:String,val bookId:String,val term:Int,val title:String,val publisher:String,
+    val edition:String,val isbn:String,val fileHash:String,val pageCount:Int,val firstBodyIndex:Int?,
+    val seedRevision:Int,val archived:Boolean,val lastPage:Int,
+)
+@Entity(tableName="textbook_chapter",foreignKeys=[
+    ForeignKey(entity=TextbookEntity::class,parentColumns=["id"],childColumns=["textbookId"],onDelete=ForeignKey.CASCADE)],
+    indices=[Index(value=["textbookId","orderNo"]),Index(value=["textbookId","chapterCode"],unique=true)])
+data class TextbookChapterEntity(
+    @PrimaryKey val id:String,val textbookId:String,val chapterCode:String,val type:String,val title:String,
+    val orderNo:Int,val printedStart:Int?,val printedEnd:Int?,val startIndex:Int?,val endIndex:Int?,
+)
+@Entity(tableName="textbook_mapping",foreignKeys=[
+    ForeignKey(entity=TextbookEntity::class,parentColumns=["id"],childColumns=["textbookId"],onDelete=ForeignKey.CASCADE),
+    ForeignKey(entity=KnowledgeNodeEntity::class,parentColumns=["id"],childColumns=["nodeId"],onDelete=ForeignKey.NO_ACTION)],
+    indices=[Index(value=["textbookId","nodeId","startIndex","endIndex"],unique=true),Index("nodeId")])
+data class TextbookMappingEntity(
+    @PrimaryKey val id:String,val textbookId:String,val nodeId:String,val chapterCode:String?,
+    val startIndex:Int,val endIndex:Int,val printedStart:Int?,val printedEnd:Int?,val source:String,val confirmed:Boolean,
+)
+@Entity(tableName="child_current_textbook",primaryKeys=["childId","term"],foreignKeys=[
+    ForeignKey(entity=ChildEntity::class,parentColumns=["id"],childColumns=["childId"],onDelete=ForeignKey.CASCADE),
+    ForeignKey(entity=TextbookEntity::class,parentColumns=["id"],childColumns=["textbookId"],onDelete=ForeignKey.CASCADE)],
+    indices=[Index("textbookId")])
+data class CurrentTextbookEntity(val childId:String,val term:Int,val textbookId:String)
