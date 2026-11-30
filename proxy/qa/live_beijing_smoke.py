@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 import httpx
 from ehproxy.app import create_app, dashscope, read_usage, PROMPT_VERSION
 from ehproxy.contract import ContractError, load_json, validate_response
-from ehproxy.answer_adapter import normalize_answers
+from ehproxy.answer_adapter import adapt_analysis
 from ehproxy import catalog
 from ehproxy.config import Config
 
@@ -28,13 +28,134 @@ if not KEY:
     raise SystemExit("BLOCKED: repository secret DASHSCOPE_API_KEY unavailable")
 TOKEN = secrets.token_urlsafe(32)
 NODES = [
-    {"id":"M_MUL_01","name":"小数乘整数"},
-    {"id":"M_DEC_DIV_01","name":"小数除以整数"},
-    {"id":"M_DEC_DIV_02","name":"除数是小数的小数除法"},
-    {"id":"M_AREA_01","name":"平行四边形的面积"},
-    {"id":"M_AREA_02","name":"三角形的面积"},
-    {"id":"M_AREA_03","name":"梯形的面积"},
-    {"id":"M_AREA_04","name":"组合图形的面积"},
+  {
+    "id": "M_MUL_01",
+    "name": "小数乘整数"
+  },
+  {
+    "id": "M_DEC_DIV_01",
+    "name": "小数除以整数"
+  },
+  {
+    "id": "M_DEC_DIV_02",
+    "name": "除数是小数的小数除法"
+  },
+  {
+    "id": "M_FACTOR_01",
+    "name": "因数和倍数"
+  },
+  {
+    "id": "M_FACTOR_02",
+    "name": "2、5、3的倍数的特征"
+  },
+  {
+    "id": "M_FACTOR_04",
+    "name": "奇数和偶数"
+  },
+  {
+    "id": "M_FACTOR_03",
+    "name": "质数和合数"
+  },
+  {
+    "id": "M_FACTOR_COMMON_DIVISOR",
+    "name": "公因数与最大公因数"
+  },
+  {
+    "id": "M_FACTOR_COMMON_MULTIPLE",
+    "name": "公倍数与最小公倍数"
+  },
+  {
+    "id": "M_FRAC_MEANING",
+    "name": "分数的意义"
+  },
+  {
+    "id": "M_FRAC_PROPERTY",
+    "name": "分数的基本性质与约分通分"
+  },
+  {
+    "id": "M_FRAC_ADD_SUB",
+    "name": "分数加法和减法"
+  },
+  {
+    "id": "M_EQ_01",
+    "name": "用字母表示数"
+  },
+  {
+    "id": "M_EQ_EQUALITY_PROPERTIES",
+    "name": "等式的性质"
+  },
+  {
+    "id": "M_EQ_SIMPLE_EQUATION",
+    "name": "简易方程"
+  },
+  {
+    "id": "M_MOVE_02",
+    "name": "图形的平移"
+  },
+  {
+    "id": "M_MOVE_01",
+    "name": "图形的旋转"
+  },
+  {
+    "id": "M_MOVE_AXIS_SYMMETRY",
+    "name": "轴对称图形"
+  },
+  {
+    "id": "M_AREA_01",
+    "name": "平行四边形的面积"
+  },
+  {
+    "id": "M_AREA_02",
+    "name": "三角形的面积"
+  },
+  {
+    "id": "M_AREA_03",
+    "name": "梯形的面积"
+  },
+  {
+    "id": "M_AREA_LARGE_UNITS",
+    "name": "公顷和平方千米"
+  },
+  {
+    "id": "M_AREA_04",
+    "name": "组合图形的面积"
+  },
+  {
+    "id": "M_AREA_ESTIMATE",
+    "name": "面积的估计"
+  },
+  {
+    "id": "M_OBS_02",
+    "name": "观察物体（三）"
+  },
+  {
+    "id": "M_CIRCLE_BASIC",
+    "name": "圆的认识"
+  },
+  {
+    "id": "M_CIRCLE_MEASURE",
+    "name": "圆的周长和面积"
+  },
+  {
+    "id": "M_BOX_SOLID",
+    "name": "长方体和正方体"
+  },
+  {
+    "id": "M_STAT_COMPOUND_TABLE",
+    "name": "复式统计表"
+  },
+  {
+    "id": "M_STAT_COMPOUND_BAR",
+    "name": "复式条形统计图"
+  },
+  {
+    "id": "M_PROB_01",
+    "name": "可能性"
+  },
+  {
+    "id": "M_STAT_LINE_CHART",
+    "name": "折线统计图"
+  }
 ]
 def render(lines, work=None, diagram=False):
     im = Image.new("RGB", (1100, 720), "white")
@@ -60,12 +181,12 @@ cases = [
     ("trapezoid", ["根据图中的数据，求梯形的面积。"], "我的算式：(6 + 12) × 4 = 72（平方厘米）", True, "36", "M_AREA_03"),
 ]
 report = {"region":"cn-beijing","model":"qwen3-vl-plus","synthetic_only":True,
-          "max_requests":3,"budget_cny":1.5,"cases":[],"diagnostics":[]}
+          "max_requests":4,"budget_cny":1.5,"cases":[],"diagnostics":[]}
 attempts = 0
 status_codes = []
 async def real_upstream(cfg, req):
     global attempts
-    if attempts >= 3:
+    if attempts >= 4:
         raise RuntimeError("one-shot request limit")
     attempts += 1
     try:
@@ -87,7 +208,7 @@ async def real_upstream(cfg, req):
                 catalog.validate_catalog_result(raw,allowed)
             else:
                 envelope={"request_id":req["request_id"],"schema_version":1,"source":"real","provider":"dashscope","model":actual,
-                    "prompt_version":PROMPT_VERSION,"usage":{"input_tokens":n,"output_tokens":o,"estimated_cost_cny":0},"analysis":normalize_answers(raw)}
+                    "prompt_version":PROMPT_VERSION,"usage":{"input_tokens":n,"output_tokens":o,"estimated_cost_cny":0},"analysis":adapt_analysis(raw)}
                 validate_response(envelope,req["request_id"],allowed)
             diag["rule"]="accepted"
         except ContractError as e:
@@ -129,8 +250,10 @@ def run_case(client, path, name, req, expected=None, expected_node=None):
             item["answer_match"]=answer_matches(a["correct_answer"],expected)
             item["expected_node"]=expected_node
             item["primary_node_match"]=a["primary_node_id"]==expected_node
+            item["needs_clean_image_match"]=a["needs_clean_image"]==(name=="trapezoid")
+            item["steps_present"]=len(a["solution_steps"])>0
         else:
-            item["expected_catalog"]=[["小数乘法",3],["多边形的面积",18],["小数除法",40]]
+            item["expected_catalog"]=[["一、小数乘法",3],["二、多边形的面积",18],["三、小数除法",40]]
             item["observed_catalog"]=[[x["name"],x["printed_page"]] for x in data["catalog"]["chapters"]]
             item["catalog_match"]=item["observed_catalog"]==item["expected_catalog"]
         # Same request must be blocked locally, without a second upstream request.
@@ -156,10 +279,10 @@ def main():
         try:
             with TestClient(create_app(cfg,upstream=real_upstream)) as c:
                 assert c.get("/health").json()["status"]=="ready"
-                for name,lines,work,diagram,answer,node in cases[1:]:
+                for name,lines,work,diagram,answer,node in cases:
                     rid=str(uuid.uuid4())
                     req={"request_id":rid,"schema_version":1,"subject":"math","grade":5,
-                        "knowledge_tree_version":"synthetic-smoke-v1","parent_note":"",
+                        "knowledge_tree_version":"math-g5-v1","parent_note":"",
                         "candidate_nodes":NODES,"images":[{"role":"original","mime":"image/jpeg",
                             "base64":render(lines,work,diagram)}]}
                     ok=run_case(c,"/v1/analyze",name,req,answer,node)
@@ -168,9 +291,9 @@ def main():
                     # Continue past a contract rejection to diagnose all cases; halt on transport/budget errors.
                     if report["cases"][-1]["http_status"] not in (200,422):
                         break
-                if len(report["cases"])==2 and all(x["http_status"] in (200,422) for x in report["cases"]):
+                if len(report["cases"])==3 and all(x["http_status"] in (200,422) for x in report["cases"]):
                     req={"request_id":str(uuid.uuid4()),"schema_version":1,
-                        "knowledge_tree_version":"synthetic-smoke-v1",
+                        "knowledge_tree_version":"math-g5-v1",
                         "textbook":{"subject_id":"math","grade":5,"semester":1,"publisher":"合成测试","edition":None},
                         "pages":[{"pdf_page_index":2,"image":{"mime":"image/jpeg",
                             "base64":render(["目录","一、小数乘法…………3","二、多边形的面积…………18","三、小数除法…………40"])}}],
@@ -192,9 +315,9 @@ def main():
                     a,b=(1,10) if n<=32000 else (1.5,15) if n<=128000 else (3,30)
                     nominal+=(n*a+o*b)/1_000_000
                 report["known_usage_nominal_cny"]=round(nominal,8)
-            report["transport_passed"]=passed and attempts==3 and len(report["cases"])==3
+            report["transport_passed"]=passed and attempts==4 and len(report["cases"])==4
             report["quality_auto_passed"]=report["transport_passed"] and all(
-                item.get("answer_match",True) and item.get("primary_node_match",True) and item.get("catalog_match",True)
+                item.get("answer_match",True) and item.get("primary_node_match",True) and item.get("catalog_match",True) and item.get("needs_clean_image_match",True) and item.get("steps_present",True)
                 for item in report["cases"])
             raw=json.dumps(report,ensure_ascii=False,indent=2).replace(KEY,"[REDACTED]").replace(TOKEN,"[REDACTED]")
             (OUT/"report.json").write_text(raw,encoding="utf-8")
