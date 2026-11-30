@@ -105,7 +105,12 @@ class C3DeviceTest {
             val ids=listOf(f.add("题2"),f.add("题3"),f.add("题4"),f.add("题5"))
             f.day(4)
             val q=f.practice.queue(f.child,PracticeKind.SCHEDULED)
-            assertEquals(5,q.due);assertEquals(3,q.items.size);assertEquals(old,q.items.first().id)
+            assertEquals(5,q.due);assertEquals(3,q.items.size)
+            // The four newer questions share exactly the same timestamp. UUID, not insertion
+            // order, breaks ties per ReviewQueue. Check the complete expected ranking.
+            assertEquals(listOf(old)+ids.sorted().take(2),q.items.map{it.id})
+            val initiallyExcluded=ids.sorted().last()
+            assertTrue(runCatching{f.practice.start(f.child,initiallyExcluded,PracticeKind.SCHEDULED)}.isFailure)
             val b=f.batches.create(f.child,setOf(old,ids[0]),f.tree.leafOrder(),"手选")
             val first=b.items.first()
             assertEquals(1,first.number)
@@ -118,9 +123,20 @@ class C3DeviceTest {
             assertEquals(1,f.state(ids[0]).stage)
             assertEquals(2,f.practice.queue(f.child,PracticeKind.SCHEDULED).remaining)
             assertEquals(Disposition.DUPLICATE_IGNORED,f.batches.record(f.child,b.id,mapOf(first.id to ReviewResult.WRONG)).single())
-            assertTrue(f.correct(ids[1],PracticeKind.SCHEDULED).stateChanged)
-            assertTrue(f.correct(ids[2],PracticeKind.SCHEDULED).stateChanged)
-            assertEquals(0,f.practice.queue(f.child,PracticeKind.SCHEDULED).remaining)
+            val remaining=ids.drop(1).sorted()
+            val afterPaper=f.practice.queue(f.child,PracticeKind.SCHEDULED)
+            assertEquals(3,afterPaper.due)
+            assertEquals(remaining.take(2),afterPaper.items.map{it.id})
+            assertEquals(1,afterPaper.overQuota)
+            assertTrue(runCatching{f.practice.start(f.child,remaining.last(),PracticeKind.SCHEDULED)}.isFailure)
+            for(id in remaining.take(2)) assertTrue(f.correct(id,PracticeKind.SCHEDULED).stateChanged)
+            val exhausted=f.practice.queue(f.child,PracticeKind.SCHEDULED)
+            assertEquals(0,exhausted.remaining)
+            assertEquals(1,exhausted.due)
+            assertEquals(1,exhausted.overQuota)
+            assertTrue(exhausted.items.isEmpty())
+            assertEquals(0,f.state(remaining.last()).stage)
+            assertTrue(runCatching{f.practice.start(f.child,remaining.last(),PracticeKind.SCHEDULED)}.isFailure)
         }
     }
 
