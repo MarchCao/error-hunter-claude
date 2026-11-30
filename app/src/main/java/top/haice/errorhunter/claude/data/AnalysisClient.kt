@@ -58,6 +58,36 @@ class AnalysisClient {
         })
     }
 
+    suspend fun catalog(settings: ProxySettings, requestId: String, tree: KnowledgeTree,
+        book: top.haice.errorhunter.claude.data.local.TextbookEntity, pages: Map<Int,ByteArray>): CatalogResult {
+        require(book.seedRevision==0 && pages.size in 1..2 && pages.keys.all{it in 0 until book.pageCount}
+            && pages.values.all{it.size in 1..5*1024*1024})
+        val base=ProxyAddress.normalize(settings.baseUrl,top.haice.errorhunter.claude.BuildConfig.DEBUG)
+        val h=request(Request.Builder().url("$base/health").build())
+        require(h.code==200){"代理未就绪"}
+        val health=JSONObject(h.body)
+        require(health.optString("status")=="ready" && health.opt("mock_mode")==false &&
+            health.opt("key_configured")==true && health.opt("real_analysis_enabled")==true &&
+            health.opt("pricing_confirmed")==true){"真实AI未配置"}
+        val model=health.getString("model")
+        val nodes=tree.leaves()
+        val body=withContext(Dispatchers.Default){
+            val candidates=JSONArray()
+            nodes.forEach{candidates.put(JSONObject().put("id",it.id).put("name",it.name).put("aliases",JSONArray()))}
+            val images=JSONArray()
+            pages.toSortedMap().forEach{(i,bytes)->images.put(JSONObject().put("pdf_page_index",i).put("image",
+                JSONObject().put("mime","image/jpeg").put("base64",Base64.encodeToString(bytes,Base64.NO_WRAP))))}
+            JSONObject().put("request_id",requestId).put("schema_version",1).put("knowledge_tree_version",tree.version)
+                .put("textbook",JSONObject().put("subject_id","math").put("grade",5).put("semester",book.term)
+                    .put("publisher",book.publisher).put("edition",book.edition.takeIf{it.isNotBlank()}?:JSONObject.NULL))
+                .put("pages",images).put("knowledge_candidates",candidates).toString()
+        }
+        val reply=request(Request.Builder().url("$base/v1/analyze-textbook-catalog")
+            .header("Authorization","Bearer "+settings.token).post(body.toRequestBody("application/json".toMediaType())).build())
+        require(reply.code==200){"目录分析失败（HTTP ${reply.code}）；可能已产生费用，不自动重试，可手工维护"}
+        return CatalogResult.parse(reply.body,requestId,model,nodes.map{it.id}.toSet())
+    }
+
     suspend fun analyze(settings: ProxySettings, requestId: String, tree: KnowledgeTree,
         images: List<ByteArray>): Result {
         require(images.size in 1..2 && images.all { it.size in 1..5 * 1024 * 1024 })

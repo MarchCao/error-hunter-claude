@@ -174,6 +174,7 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
             if(editable)OutlinedButton(enabled=!mappingBusy,onClick={chapterEdit=null;chapterDialog=true}){Text("新增目录")}
 
         }
+        if(editable && book.seedRevision==0 && repo.present(book)) CatalogPanel(container,book,page){refresh++}
         if(editable)SectionCard(title="知识点页码关联"){
             Text("选择标准知识点，关联当前PDF页或连续页范围。不会修改错题知识点ID。")
             Button(onClick={picker=true},enabled=!mappingBusy){Text(node?.let{container.knowledgeTree.path(it).lastOrNull()?.name}?:"选择知识点")}
