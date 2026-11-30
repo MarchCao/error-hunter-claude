@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live:
-    if: github.run_attempt == 1 && github.event.head_commit.message == 'qa: one-time Beijing Qwen synthetic live smoke'
+    if: "${{ github.run_attempt == 1 && github.event.head_commit.message == 'qa: one-time Beijing Qwen synthetic live smoke' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
