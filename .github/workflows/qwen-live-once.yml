@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live:
-    if: "${{ github.run_attempt == 1 && github.event.head_commit.message == 'qa: Beijing Qwen v2 four-case verification' }}"
+    if: "${{ github.run_attempt == 1 && github.event.head_commit.message == 'qa: Beijing Qwen remaining three-case diagnostic' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -29,7 +29,7 @@ jobs:
         env:
           PYTHONPATH: proxy
         run: python -m unittest discover -s proxy/tests -v
-      - name: Real proxy smoke (synthetic data only, four requests maximum)
+      - name: Real proxy smoke (synthetic data only, three requests maximum)
         env:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           PYTHONPATH: proxy

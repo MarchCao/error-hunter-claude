@@ -14,7 +14,10 @@ from decimal import Decimal
 from PIL import Image, ImageDraw, ImageFont
 from fastapi.testclient import TestClient
 import httpx
-from ehproxy.app import create_app, dashscope
+from ehproxy.app import create_app, dashscope, read_usage, PROMPT_VERSION
+from ehproxy.contract import ContractError, load_json, validate_response
+from ehproxy.answer_adapter import normalize_answers
+from ehproxy import catalog
 from ehproxy.config import Config
 
 OUT = Path("evidence/qwen-live")
@@ -57,17 +60,42 @@ cases = [
     ("trapezoid", ["根据图中的数据，求梯形的面积。"], "我的算式：(6 + 12) × 4 = 72（平方厘米）", True, "36", "M_AREA_03"),
 ]
 report = {"region":"cn-beijing","model":"qwen3-vl-plus","synthetic_only":True,
-          "max_requests":4,"budget_cny":1.9,"cases":[]}
+          "max_requests":3,"budget_cny":1.5,"cases":[],"diagnostics":[]}
 attempts = 0
 status_codes = []
 async def real_upstream(cfg, req):
     global attempts
-    if attempts >= 4:
+    if attempts >= 3:
         raise RuntimeError("one-shot request limit")
     attempts += 1
     try:
         result = await dashscope(cfg, req)
         status_codes.append(200)
+        choice=result["choices"][0]
+        content=choice["message"].get("content")
+        diag={"request_id":req["request_id"],"actual_model":result.get("model"),"finish_reason":choice.get("finish_reason"),"synthetic_model_content":content}
+        try:
+            actual=result["model"]
+            if not isinstance(actual,str) or not (actual == cfg.qwen_model or (actual.startswith(cfg.qwen_model+"-") and len(actual)<=100 and actual[len(cfg.qwen_model)+1:].replace("-","").isdigit())):
+                raise ContractError("unexpected_model")
+            if choice["finish_reason"]!="stop":
+                raise ContractError("incomplete_response")
+            n,o=read_usage(result)
+            raw=load_json(content)
+            allowed={n["id"] for n in req["candidate_nodes"]}
+            if "catalog" in req:
+                catalog.validate_catalog_result(raw,allowed)
+            else:
+                envelope={"request_id":req["request_id"],"schema_version":1,"source":"real","provider":"dashscope","model":actual,
+                    "prompt_version":PROMPT_VERSION,"usage":{"input_tokens":n,"output_tokens":o,"estimated_cost_cny":0},"analysis":normalize_answers(raw)}
+                validate_response(envelope,req["request_id"],allowed)
+            diag["rule"]="accepted"
+        except ContractError as e:
+            diag["rule"]=e.rule
+        except Exception as e:
+            diag["rule"]=type(e).__name__
+        report["diagnostics"].append(diag)
+        safe_print(diag)
         return result
     except httpx.HTTPStatusError as exc:
         status_codes.append(exc.response.status_code)
@@ -120,31 +148,35 @@ def main():
         db=Path(d)/"usage.sqlite3"
         # Use the highest published Beijing tier as a conservative reservation rate.
         cfg=Config(dashscope_api_key=KEY, qwen_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-            qwen_model="qwen3-vl-plus", app_access_token=TOKEN, monthly_budget_cny=1.9,
-            daily_budget_cny=1.9, input_price_cny_per_mtok=3.0, output_price_cny_per_mtok=30.0,
+            qwen_model="qwen3-vl-plus", app_access_token=TOKEN, monthly_budget_cny=1.5,
+            daily_budget_cny=1.5, input_price_cny_per_mtok=3.0, output_price_cny_per_mtok=30.0,
             pricing_confirmed=True, real_analysis_enabled=True, usage_db_path=str(db),
             max_output_tokens=1536, total_timeout_s=90)
         passed=True
         try:
             with TestClient(create_app(cfg,upstream=real_upstream)) as c:
                 assert c.get("/health").json()["status"]=="ready"
-                for name,lines,work,diagram,answer,node in cases:
+                for name,lines,work,diagram,answer,node in cases[1:]:
                     rid=str(uuid.uuid4())
                     req={"request_id":rid,"schema_version":1,"subject":"math","grade":5,
                         "knowledge_tree_version":"synthetic-smoke-v1","parent_note":"",
                         "candidate_nodes":NODES,"images":[{"role":"original","mime":"image/jpeg",
                             "base64":render(lines,work,diagram)}]}
-                    if not run_case(c,"/v1/analyze",name,req,answer,node):
-                        passed=False
+                    ok=run_case(c,"/v1/analyze",name,req,answer,node)
+                    passed=passed and ok
+                    # These are different, preplanned synthetic cases, not retries.
+                    # Continue past a contract rejection to diagnose all cases; halt on transport/budget errors.
+                    if report["cases"][-1]["http_status"] not in (200,422):
                         break
-                if passed:
+                if len(report["cases"])==2 and all(x["http_status"] in (200,422) for x in report["cases"]):
                     req={"request_id":str(uuid.uuid4()),"schema_version":1,
                         "knowledge_tree_version":"synthetic-smoke-v1",
                         "textbook":{"subject_id":"math","grade":5,"semester":1,"publisher":"合成测试","edition":None},
                         "pages":[{"pdf_page_index":2,"image":{"mime":"image/jpeg",
                             "base64":render(["目录","一、小数乘法…………3","二、多边形的面积…………18","三、小数除法…………40"])}}],
                         "knowledge_candidates":[n|{"aliases":[]} for n in NODES]}
-                    passed=run_case(c,"/v1/analyze-textbook-catalog","catalog",req)
+                    ok=run_case(c,"/v1/analyze-textbook-catalog","catalog",req)
+                    passed=passed and ok
         finally:
             report["upstream_attempts"]=attempts
             if db.exists():
@@ -160,7 +192,7 @@ def main():
                     a,b=(1,10) if n<=32000 else (1.5,15) if n<=128000 else (3,30)
                     nominal+=(n*a+o*b)/1_000_000
                 report["known_usage_nominal_cny"]=round(nominal,8)
-            report["transport_passed"]=passed and attempts==4 and len(report["cases"])==4
+            report["transport_passed"]=passed and attempts==3 and len(report["cases"])==3
             report["quality_auto_passed"]=report["transport_passed"] and all(
                 item.get("answer_match",True) and item.get("primary_node_match",True) and item.get("catalog_match",True)
                 for item in report["cases"])
