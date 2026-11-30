@@ -166,3 +166,28 @@ class ProxyTests(unittest.TestCase):
                     entry | {"confidence":1.1}, entry | {"sections":[entry | {"sections":[entry | {"sections":[entry]}]}]}]:
             with self.assertRaises(ContractError):
                 validate_catalog_result({"chapters":[bad],"unrecognized_items":[]},set())
+
+    def test_provider_numeric_answer_adapter_preserves_strict_public_contract(self):
+        from ehproxy.answer_adapter import normalize_answers
+        original = self.fixture["response"]["analysis"] | {
+            "answer_type":"NUMERIC", "original_answer":0.9, "correct_answer":9}
+        self.assertEqual(normalize_answers(original)["original_answer"],"0.9")
+        self.assertEqual(normalize_answers(original)["correct_answer"],"9")
+        self.assertEqual(original["correct_answer"],9)
+        self.assertIs(normalize_answers(original | {"correct_answer":True})["correct_answer"],True)
+        self.assertEqual(normalize_answers(original | {"correct_answer":[9]})["correct_answer"],[9])
+        self.assertEqual(normalize_answers(original | {"correct_answer":10**16})["correct_answer"],10**16)
+        self.assertEqual(normalize_answers(original | {"answer_type":"TEXT"})["correct_answer"],9)
+        async def actual_shape(cfg,req):
+            data = await self.upstream(cfg,req)
+            data["choices"][0]["message"]["content"] = json.dumps(original)
+            return data
+        with self.client(upstream=actual_shape) as c:
+            r=c.post("/v1/analyze",headers=AUTH,json=self.req)
+            self.assertEqual(r.status_code,200,r.text)
+            self.assertEqual(r.json()["analysis"]["correct_answer"],"9")
+            self.assertEqual(r.json()["analysis"]["original_answer"],"0.9")
+            self.assertEqual(r.json()["prompt_version"],"analyze-v2")
+        bad = self.fixture["response"] | {"analysis":original}
+        with self.assertRaises(ContractError):
+            validate_response(bad,bad["request_id"],{n["id"] for n in self.req["candidate_nodes"]})

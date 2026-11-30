@@ -13,11 +13,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from .budget import Budget, LimitError
 from . import catalog
+from .answer_adapter import normalize_answers
 from .config import Config
 from .contract import ContractError, load_json, validate_request, validate_response
 
-PROMPT_VERSION = "analyze-v1"
-PROMPT = Path(__file__).with_name("prompt-analyze-v1.txt").read_text(encoding="utf-8")
+PROMPT_VERSION = "analyze-v2"
+PROMPT = Path(__file__).with_name("prompt-analyze-v2.txt").read_text(encoding="utf-8")
 
 def error(rid, status, code, message, retryable=False):
     return JSONResponse({"request_id": rid, "error": {"code": code, "message": message, "retryable": retryable}}, status_code=status)
@@ -139,6 +140,8 @@ def create_app(cfg=None, upstream=None):
             if choice["finish_reason"] != "stop":
                 raise ContractError("incomplete_response")
             result = load_json(choice["message"]["content"])
+            if not is_catalog:
+                result = normalize_answers(result)
             envelope = {"request_id": rid, "schema_version": 1, "source": "real", "provider": "dashscope",
                         "model": model, "prompt_version": PROMPT_VERSION, "usage": {
                             "input_tokens": tokens[0], "output_tokens": tokens[1],

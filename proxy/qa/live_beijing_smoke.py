@@ -14,8 +14,7 @@ from decimal import Decimal
 from PIL import Image, ImageDraw, ImageFont
 from fastapi.testclient import TestClient
 import httpx
-from ehproxy.app import create_app, dashscope, read_usage, PROMPT_VERSION
-from ehproxy.contract import load_json, validate_response, ContractError
+from ehproxy.app import create_app, dashscope
 from ehproxy.config import Config
 
 OUT = Path("evidence/qwen-live")
@@ -57,39 +56,18 @@ cases = [
     ("decimal_multiplication", ["每支铅笔1.25元，买8支一共多少元？"], "我的算式：1.25 × 8 = 1.0（元）", False, "10", "M_MUL_01"),
     ("trapezoid", ["根据图中的数据，求梯形的面积。"], "我的算式：(6 + 12) × 4 = 72（平方厘米）", True, "36", "M_AREA_03"),
 ]
-cases = cases[:1]
 report = {"region":"cn-beijing","model":"qwen3-vl-plus","synthetic_only":True,
-          "max_requests":1,"budget_cny":2,"cases":[]}
+          "max_requests":4,"budget_cny":1.9,"cases":[]}
 attempts = 0
 status_codes = []
 async def real_upstream(cfg, req):
     global attempts
-    if attempts >= 1:
+    if attempts >= 4:
         raise RuntimeError("one-shot request limit")
     attempts += 1
     try:
         result = await dashscope(cfg, req)
         status_codes.append(200)
-        choice = result["choices"][0]
-        content = choice["message"].get("content")
-        diag = {"actual_model": result.get("model"), "finish_reason": choice.get("finish_reason"), "synthetic_model_content": content}
-        try:
-            actual = result["model"]
-            if not isinstance(actual,str) or not (actual == cfg.qwen_model or (actual.startswith(cfg.qwen_model+"-") and len(actual)<=100 and actual[len(cfg.qwen_model)+1:].replace("-","").isdigit())):
-                raise ContractError("unexpected_model")
-            if choice["finish_reason"] != "stop":
-                raise ContractError("incomplete_response")
-            n,o=read_usage(result)
-            envelope={"request_id":req["request_id"],"schema_version":1,"source":"real","provider":"dashscope","model":actual,
-                "prompt_version":PROMPT_VERSION,"usage":{"input_tokens":n,"output_tokens":o,"estimated_cost_cny":0},"analysis":load_json(content)}
-            validate_response(envelope,req["request_id"],{n["id"] for n in req["candidate_nodes"]})
-            diag["rule"]="accepted"
-        except ContractError as e:
-            diag["rule"]=e.rule
-        except Exception as e:
-            diag["rule"]=type(e).__name__
-        report["diagnostic"]=diag
-        safe_print(diag)
         return result
     except httpx.HTTPStatusError as exc:
         status_codes.append(exc.response.status_code)
@@ -142,8 +120,8 @@ def main():
         db=Path(d)/"usage.sqlite3"
         # Use the highest published Beijing tier as a conservative reservation rate.
         cfg=Config(dashscope_api_key=KEY, qwen_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-            qwen_model="qwen3-vl-plus", app_access_token=TOKEN, monthly_budget_cny=2.0,
-            daily_budget_cny=2.0, input_price_cny_per_mtok=3.0, output_price_cny_per_mtok=30.0,
+            qwen_model="qwen3-vl-plus", app_access_token=TOKEN, monthly_budget_cny=1.9,
+            daily_budget_cny=1.9, input_price_cny_per_mtok=3.0, output_price_cny_per_mtok=30.0,
             pricing_confirmed=True, real_analysis_enabled=True, usage_db_path=str(db),
             max_output_tokens=1536, total_timeout_s=90)
         passed=True
@@ -159,7 +137,7 @@ def main():
                     if not run_case(c,"/v1/analyze",name,req,answer,node):
                         passed=False
                         break
-                if False:  # diagnostic deliberately makes exactly one upstream request
+                if passed:
                     req={"request_id":str(uuid.uuid4()),"schema_version":1,
                         "knowledge_tree_version":"synthetic-smoke-v1",
                         "textbook":{"subject_id":"math","grade":5,"semester":1,"publisher":"合成测试","edition":None},
@@ -182,7 +160,7 @@ def main():
                     a,b=(1,10) if n<=32000 else (1.5,15) if n<=128000 else (3,30)
                     nominal+=(n*a+o*b)/1_000_000
                 report["known_usage_nominal_cny"]=round(nominal,8)
-            report["transport_passed"]=passed and attempts==1 and len(report["cases"])==1
+            report["transport_passed"]=passed and attempts==4 and len(report["cases"])==4
             report["quality_auto_passed"]=report["transport_passed"] and all(
                 item.get("answer_match",True) and item.get("primary_node_match",True) and item.get("catalog_match",True)
                 for item in report["cases"])

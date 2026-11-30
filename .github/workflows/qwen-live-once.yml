@@ -1,4 +1,4 @@
-name: Qwen Beijing contract diagnostic (one request)
+name: Qwen Beijing v2 four-case verification
 on:
   push:
     branches: [qa/qwen-live-beijing-20261130]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live:
-    if: "${{ github.run_attempt == 1 && github.event.head_commit.message == 'qa: Beijing Qwen one-request contract diagnostic' }}"
+    if: "${{ github.run_attempt == 1 && github.event.head_commit.message == 'qa: Beijing Qwen v2 four-case verification' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -25,7 +25,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           python -m pip install -r proxy/requirements.txt
-      - name: Real proxy smoke (synthetic data only, one request maximum)
+      - name: Local contract regression (no paid calls)
+        env:
+          PYTHONPATH: proxy
+        run: python -m unittest discover -s proxy/tests -v
+      - name: Real proxy smoke (synthetic data only, four requests maximum)
         env:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           PYTHONPATH: proxy
