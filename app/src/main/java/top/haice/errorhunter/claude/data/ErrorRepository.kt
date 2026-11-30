@@ -9,6 +9,7 @@ import top.haice.errorhunter.claude.domain.AnalysisEnvelope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.haice.errorhunter.claude.domain.QuestionGate
+import top.haice.errorhunter.claude.domain.QuestionGates
 import top.haice.errorhunter.claude.domain.StudentSheet
 import top.haice.errorhunter.claude.domain.StudentSheetItem
 import kotlinx.coroutines.CancellationException
@@ -240,6 +241,7 @@ class ErrorRepository(
             val hashesJson = org.json.JSONArray(hashes).toString()
             val nodeId = input.primaryNodeId?.takeIf { dao.node(it) != null }
             val stem = input.stemText.trim()
+            val requiresImage = input.needsFigure || QuestionGates.requiresCleanImage(stem)
             val answer = input.correctAnswer.trim().ifEmpty { null }
             val child0 = input.childAnswer.trim().ifEmpty { null }
             val note = input.note.trim().ifEmpty { null }
@@ -248,7 +250,7 @@ class ErrorRepository(
             val evidenceChanged = previousAttempt != null && evidencePaths(previousAttempt.originalImagePathsJson) != paths
             val keepDerived = existing != null && previousCard != null && existing.sourceEnum() == QuestionSource.REAL && !evidenceChanged &&
                 existing.stemText == stem && existing.correctAnswer == answer && previousAttempt?.originalAnswer == child0 &&
-                existing.primaryNodeId == nodeId && existing.needsCleanImage == input.needsFigure &&
+                existing.primaryNodeId == nodeId && existing.needsCleanImage == requiresImage &&
                 previousCard.errorType == input.errorType.name && previousCard.observedError == note
 
             val base = existing ?: QuestionEntity(
@@ -262,7 +264,7 @@ class ErrorRepository(
             )
             var q = base.copy(
                 primaryNodeId = nodeId, stemText = stem, correctAnswer = answer,
-                needsCleanImage = input.needsFigure, textHash = StemNormalizer.textHash(stem),
+                needsCleanImage = requiresImage, textHash = StemNormalizer.textHash(stem),
                 cleanImagePath = image, cleanImageVerified = image != null && input.cleanImageVerified,
                 source = if (evidenceChanged) QuestionSource.MANUAL.name else base.source,
                 answerType = if (keepDerived) base.answerType else AnswerType.UNKNOWN.name,
@@ -353,7 +355,7 @@ class ErrorRepository(
         var changed = q.copy(
             stemText = a.stemText.trim(), correctAnswer = a.correctAnswer?.trim()?.takeIf { it.isNotEmpty() },
             primaryNodeId = node?.id, answerType = a.answerType.name,
-            solutionStepsJson = org.json.JSONArray(a.solutionSteps).toString(), needsCleanImage = q.needsCleanImage || a.needsCleanImage,
+            solutionStepsJson = org.json.JSONArray(a.solutionSteps).toString(), needsCleanImage = q.needsCleanImage || a.needsCleanImage || QuestionGates.requiresCleanImage(a.stemText),
             cleanImageVerified = false, textHash = StemNormalizer.textHash(a.stemText), source = QuestionSource.REAL.name,
             status = QuestionStatus.DRAFT.name, revision = q.revision + 1, updatedAt = now,
         )

@@ -187,7 +187,34 @@ class ProxyTests(unittest.TestCase):
             self.assertEqual(r.status_code,200,r.text)
             self.assertEqual(r.json()["analysis"]["correct_answer"],"9")
             self.assertEqual(r.json()["analysis"]["original_answer"],"0.9")
-            self.assertEqual(r.json()["prompt_version"],"analyze-v2")
+            self.assertEqual(r.json()["prompt_version"],"analyze-v3")
         bad = self.fixture["response"] | {"analysis":original}
         with self.assertRaises(ContractError):
             validate_response(bad,bad["request_id"],{n["id"] for n in self.req["candidate_nodes"]})
+
+    def test_provider_short_advice_and_explicit_diagram_guard(self):
+        from ehproxy.answer_adapter import adapt_analysis
+        a = self.fixture["response"]["analysis"] | {
+            "stem_text":"根据图中的数据，求梯形面积。", "needs_clean_image":False,
+            "tip":"一个确实很长的提示"*6,
+            "student_summary":{"where":"错点","why":"可能原因"*12,"next":"下次注意"}}
+        changed = adapt_analysis(a)
+        self.assertTrue(changed["needs_clean_image"])
+        self.assertIsNone(changed["tip"])
+        self.assertIsNone(changed["student_summary"]["why"])
+        self.assertEqual(changed["student_summary"]["where"],"错点")
+        self.assertEqual(changed["correct_answer"],a["correct_answer"])
+        self.assertEqual(len(changed["warnings"]),len(a["warnings"])+3)
+        self.assertFalse(a["needs_clean_image"])
+        self.assertEqual(adapt_analysis(a | {"tip":"<script>"+"x"*100})["tip"],"<script>"+"x"*100)
+        self.assertEqual(adapt_analysis(a | {"tip":True})["tip"],True)
+        self.assertFalse(adapt_analysis(a | {"stem_text":"梯形上底6，下底12，高4，求面积"})["needs_clean_image"])
+        async def actual_shape(cfg,req):
+            data = await self.upstream(cfg,req)
+            data["choices"][0]["message"]["content"] = json.dumps(a)
+            return data
+        with self.client(upstream=actual_shape) as c:
+            r=c.post("/v1/analyze",headers=AUTH,json=self.req)
+            self.assertEqual(r.status_code,200,r.text)
+            self.assertTrue(r.json()["analysis"]["needs_clean_image"])
+            self.assertIsNone(r.json()["analysis"]["tip"])

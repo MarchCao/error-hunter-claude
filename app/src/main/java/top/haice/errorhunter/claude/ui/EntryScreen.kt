@@ -50,6 +50,7 @@ import top.haice.errorhunter.claude.data.local.ChildEntity
 import top.haice.errorhunter.claude.domain.ErrorType
 import top.haice.errorhunter.claude.domain.Labels
 import top.haice.errorhunter.claude.domain.QuestionStatus
+import top.haice.errorhunter.claude.domain.QuestionGates
 
 @Composable
 fun EntryScreen(
@@ -118,7 +119,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
     fun push() = vm.onFormChanged(
         DraftInput(
             stemText = stem, correctAnswer = answer, childAnswer = childAnswer,
-            errorType = ErrorType.valueOf(errorType), note = note, needsFigure = needsFigure, primaryNodeId = nodeId,
+            errorType = ErrorType.valueOf(errorType), note = note, needsFigure = needsFigure || QuestionGates.requiresCleanImage(stem), primaryNodeId = nodeId,
             cleanImagePath = cleanPath, cleanImageVerified = cleanVerified, originalImagePaths = originalPaths.toList(),
         ),
     )
@@ -228,8 +229,8 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = needsFigure, enabled = !locked, onCheckedChange = { needsFigure = it; push() }, modifier = Modifier.testTag("entry_needs_figure"))
-            Text("这道题要看图形或表格才能做")
+            Checkbox(checked = needsFigure || QuestionGates.requiresCleanImage(stem), enabled = !locked && !QuestionGates.requiresCleanImage(stem), onCheckedChange = { needsFigure = it; push() }, modifier = Modifier.testTag("entry_needs_figure"))
+            Text(if (QuestionGates.requiresCleanImage(stem)) "题干引用图表，必须提供干净题图" else "这道题要看图形或表格才能做")
         }
         SectionCard(title = "学生干净题图") {
             Text("只导入完整题面或必要图形，不得含答案、孩子作答或老师批注。换图后必须重新核对。")
