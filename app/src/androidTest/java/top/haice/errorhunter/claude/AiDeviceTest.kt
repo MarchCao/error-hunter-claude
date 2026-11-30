@@ -160,4 +160,44 @@ class AiDeviceTest {
             assertEquals(4, db.openHelper.readableDatabase.version)
         } finally { db.close(); context.deleteDatabase(name) }
     }
+    @Test
+    fun catalogRejectsWrongIdentityUnknownNodesAndInvalidPageWithoutWritingDirectory()=runBlocking{
+        val server=MockWebServer()
+        server.start()
+        try{
+            val settings=ProxySettings(server.url("/").toString().replace("localhost","127.0.0.1"),"synthetic-token-123456")
+            val tree=KnowledgeAssets.loadMathGrade5(context)
+            val seed=TextbookSeed.parse(context.assets.open(TextbookSeed.ASSET).bufferedReader().use{it.readText()})
+            val unknown=seed.book.copy(seedRevision=0)
+            val client=AnalysisClient()
+            val rid=UUID.randomUUID().toString()
+            val health="""{"status":"ready","mock_mode":false,"key_configured":true,"real_analysis_enabled":true,"pricing_confirmed":true,"model":"qwen3-vl-plus"}"""
+            val response="""{"request_id":"$rid","schema_version":1,"source":"real","provider":"dashscope","model":"qwen3-vl-plus","prompt_version":"catalog-v1","usage":{"input_tokens":100,"output_tokens":20,"estimated_cost_cny":0.002},"catalog":{"chapters":[{"name":"合成章节","printed_page":null,"confidence":0.8,"knowledge_node_ids":["M_DEC_DIV_02"],"sections":[]}],"unrecognized_items":[]}}"""
+            fun enqueue(body:String){server.enqueue(MockResponse().setBody(health));server.enqueue(MockResponse().setBody(body))}
+            val pages=mapOf(2 to byteArrayOf(1,2,3,4))
+            enqueue(response)
+            val result=client.catalog(settings,rid,tree,unknown,pages)
+            assertNull(result.chapters.single().printedPage)
+            assertEquals(listOf("M_DEC_DIV_02"),result.chapters.single().nodes)
+            assertEquals("/health",server.takeRequest().path)
+            val req=server.takeRequest()
+            assertEquals("/v1/analyze-textbook-catalog",req.path)
+            val sent=JSONObject(req.body.readUtf8())
+            assertFalse(sent.has("child_id"));assertFalse(sent.has("file_hash"))
+            assertEquals(1,sent.getJSONArray("pages").length())
+            val page=sent.getJSONArray("pages").getJSONObject(0)
+            assertEquals(2,page.getInt("pdf_page_index"))
+            assertEquals("AQIDBA==",page.getJSONObject("image").getString("base64"))
+            for(bad in listOf(response.replace(rid,"wrong"),response.replace("M_DEC_DIV_02","UNKNOWN_NODE"),
+                response.replace("\"printed_page\":null","\"printed_page\":0"),response.replace("\"source\":\"real\"","\"source\":\"mock\""))){
+                enqueue(bad)
+                assertTrue(runCatching{client.catalog(settings,rid,tree,unknown,pages)}.isFailure)
+            }
+            val count=server.requestCount
+            assertTrue(runCatching{client.catalog(settings,rid,tree,seed.book,pages)}.isFailure)
+            assertTrue(runCatching{client.catalog(settings,rid,tree,unknown,mapOf(-1 to byteArrayOf(1)))}.isFailure)
+            assertEquals(count,server.requestCount)
+        }finally{server.shutdown()}
+    }
+
 }
