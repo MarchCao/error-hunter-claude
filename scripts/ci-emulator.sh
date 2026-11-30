@@ -46,18 +46,30 @@ adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install -r -t "$APK" | tee "$OUT/install-app.txt"
 adb install -r -t "$TEST_APK" | tee "$OUT/install-test.txt"
 REMOTE_PATH="$(adb shell pm path "$PKG" | head -1 | sed 's/^package://' | tr -d '\r')"
-# Android 7 restricts direct shell traversal of /data/app. The installed
-# application UID can read its own source APK. Preserve the same hash gate.
-if ! adb pull "$REMOTE_PATH" "$OUT/installed-base.apk" >/dev/null 2>&1; then
-  rm -f "$OUT/installed-base.apk"
-  adb exec-out run-as "$PKG" cat "$REMOTE_PATH" > "$OUT/installed-base.apk" || die "无法读取设备已安装APK"
+# API24 default AOSP emulator is a disposable debuggable system image.
+# Use root only for binary extraction from this CI emulator, never user devices.
+if [ "${EH_API24_ONLY:-0}" = 1 ]; then
+  [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || die "非模拟器，拒绝root"
+  [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 24 ] || die "非API24"
+  adb root | tee "$OUT/adb-root.txt"
+  adb wait-for-device
+  [ "$(adb shell id -u | tr -d '\r')" = 0 ] || die "CI模拟器无法root读取APK"
 fi
+adb pull "$REMOTE_PATH" "$OUT/installed-base.apk" || die "无法读取已安装APK"
 [ -s "$OUT/installed-base.apk" ] || die "设备APK为空"
+unzip -tq "$OUT/installed-base.apk" || die "已安装APK提取结果不是有效ZIP"
+say "本地APK字节数: $(wc -c < "$APK")"
+say "设备APK字节数: $(wc -c < "$OUT/installed-base.apk")"
 INSTALLED_SHA="$(sha256sum "$OUT/installed-base.apk" | cut -d' ' -f1)"
-rm -f "$OUT/installed-base.apk"
 say "本地 APK sha256   : $LOCAL_SHA"
 say "已安装 APK sha256 : $INSTALLED_SHA"
 [ "$LOCAL_SHA" = "$INSTALLED_SHA" ] || die "安装到模拟器的 APK 与 CI 产出的 APK 不是同一个文件"
+rm -f "$OUT/installed-base.apk"
+if [ "${EH_API24_ONLY:-0}" = 1 ]; then
+  adb unroot | tee "$OUT/adb-unroot.txt"
+  adb wait-for-device
+  [ "$(adb shell id -u | tr -d '\r')" = 2000 ] || die "未恢复普通shell权限"
+fi
 adb shell dumpsys package "$PKG" | grep -E "versionCode|versionName|firstInstallTime|signatures" | tee "$OUT/dumpsys-package.txt" || true
 
 # ---------------- 运行 instrumentation 并解析结果 ----------------
