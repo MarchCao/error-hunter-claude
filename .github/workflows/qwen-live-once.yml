@@ -1,0 +1,39 @@
+name: Qwen Beijing synthetic live smoke (one-time)
+on:
+  push:
+    branches: [qa/qwen-live-beijing-20261130]
+    paths: ['.github/workflows/qwen-live-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: qwen-beijing-synthetic-live-20261130
+  cancel-in-progress: false
+jobs:
+  live:
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'qa: one-time Beijing Qwen synthetic live smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          python -m pip install -r proxy/requirements.txt
+      - name: Real proxy smoke (synthetic data only, four requests maximum)
+        env:
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+          PYTHONPATH: proxy
+        run: python proxy/qa/live_beijing_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen-live-synthetic-report
+          path: evidence/qwen-live/
+          if-no-files-found: warn
+          retention-days: 7
