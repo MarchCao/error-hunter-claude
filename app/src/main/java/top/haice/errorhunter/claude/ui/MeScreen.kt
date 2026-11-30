@@ -36,8 +36,9 @@ fun MeScreen(container: AppContainer, child: ChildEntity) {
             LabeledValue("已入库错题", "$confirmed 道")
         }
         SectionCard(title = "数据与隐私") {
-            Text("所有数据只保存在这台设备上。本版本不联网、不调用任何 AI 服务。")
+            Text("作业与错题数据默认保存在设备上。仅家长主动确认后，脱敏副本会发送至配置的百炼代理。")
         }
+        ProxySettingsPanel(container.proxySettings)
         SectionCard(title = "版本信息") {
             LabeledValue("版本", "${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", tag = "me_version")
             LabeledValue("提交", BuildConfig.GIT_SHA.take(12), tag = "me_commit")

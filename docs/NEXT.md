@@ -8,3 +8,9 @@
 ## 代理端并行完成（待 CI）
 - 实现 FastAPI /health 和 /v1/analyze、真实 DashScope OpenAI 兼容请求、认证、严格契约、持久化预算与并发幂等。默认关闭真实调用；禁止 mock fallback。新增独立 proxy CI 与共享契约、预算、失败路径测试。
 - 下一步 Android Keystore 代理配置、确认脱敏副本发送、按草稿/请求绑定的 AI 结果事务保存和家长审核。真实调用仍 BLOCKED_CREDENTIAL / 政策与部署未确认。
+
+## C2 手机端 AI 接入（新提交待验证）
+- 上一基准 c1ae3859 的 Android 46369567403 与 proxy 46369567352 均已通过。
+- Keystore AES-GCM 配置代理；每张脱敏副本经人工核对后才可发送；客户端校验真实来源、请求ID、模型与候选知识点；无自动重试。分析前保存草稿并记录请求，结果事务绑定题目与revision，重启中断回DRAFT。家长可修改结果，确认前不得入库。原始照片不发送。
+- Room v2 增加 analysis_record；显式1→2迁移，新增设备测试。严格schema门槛不降低：首次CI生成2.json后须提交真实生成文件并复跑。
+- 尚未部署或使用真实百炼凭据；设备测试使用合成返回与本机MockWebServer，不能作为真实供应商联通证据。任意区域遮挡、重复题交互、API24实体设备验收仍待完成。

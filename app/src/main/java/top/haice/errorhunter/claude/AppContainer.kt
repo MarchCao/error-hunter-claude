@@ -1,6 +1,8 @@
 package top.haice.errorhunter.claude
 
 import android.content.Context
+import top.haice.errorhunter.claude.data.ProxySettingsStore
+import top.haice.errorhunter.claude.data.AnalysisClient
 import top.haice.errorhunter.claude.data.CleanImageStore
 import top.haice.errorhunter.claude.data.EvidenceStore
 import top.haice.errorhunter.claude.data.ErrorRepository
@@ -16,7 +18,16 @@ class AppContainer(private val context: Context) {
     val clock: FamilyClock = SystemFamilyClock()
     val contextForPdf: Context get() = context.applicationContext
     val cleanImages: CleanImageStore by lazy { CleanImageStore(context) }
+    val proxySettings: ProxySettingsStore by lazy { ProxySettingsStore(context) }
+    val analysisClient: AnalysisClient by lazy { AnalysisClient() }
     val originals: EvidenceStore by lazy { EvidenceStore(context) }
     val repository: ErrorRepository by lazy { ErrorRepository(database, clock, cleanImages = cleanImages, originals = originals) }
+    private val recoveryMutex = kotlinx.coroutines.sync.Mutex()
+    private var recovered = false
+    suspend fun recoverPendingAnalysisOnce() {
+        recoveryMutex.lock()
+        try { if (!recovered) { repository.recoverInterruptedAnalysis(); recovered = true } }
+        finally { recoveryMutex.unlock() }
+    }
     val knowledgeTree: KnowledgeTree by lazy { KnowledgeAssets.loadMathGrade5(context) }
 }

@@ -93,12 +93,14 @@ fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit
                         modifier = Modifier.testTag("detail_node"),
                     )
                 }
-                SectionCard(title = "错点卡（家长手工填写）") {
+                SectionCard(title = if (q.sourceEnum() == top.haice.errorhunter.claude.domain.QuestionSource.REAL) "错点卡（AI辅助，家长已确认）" else "错点卡（家长手工填写）") {
                     val type = d.errorCard?.errorType?.let { runCatching { ErrorType.valueOf(it) }.getOrNull() }
                     LabeledValue("错误类型", type?.label, tag = "detail_error_type")
                     LabeledValue("错在哪里", d.errorCard?.observedError, tag = "detail_error_note")
+                    d.errorCard?.possibleCause?.let { LabeledValue("可能原因", it) }
+                    d.errorCard?.correctAction?.let { LabeledValue("下次怎么做", it) }
                     Text(
-                        "这张卡片来自家长手工录入，不是 AI 分析结果。",
+                        if (d.errorCard?.model != null) "AI辅助来源：${d.errorCard.model} · ${d.errorCard.promptVersion}；家长已核对当前内容。" else "这张卡片来自家长手工录入。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

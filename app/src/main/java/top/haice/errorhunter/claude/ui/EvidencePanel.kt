@@ -39,7 +39,8 @@ import top.haice.errorhunter.claude.data.UploadCrop
 
 @Composable
 fun EvidencePanel(store: EvidenceStore, paths: List<String>, disabled: Boolean,
-    onBusy: (Boolean) -> Unit, onPaths: (List<String>) -> Unit) {
+    onBusy: (Boolean) -> Unit, onPaths: (List<String>) -> Unit,
+    preparedPaths: Set<String>, onPrepared: (String, ByteArray?) -> Unit) {
     val scope = rememberCoroutineScope()
     var cameraPending by rememberSaveable { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -84,10 +85,12 @@ fun EvidencePanel(store: EvidenceStore, paths: List<String>, disabled: Boolean,
         paths.forEachIndexed { index, path ->
             Text(if (index == 0) "主图" else "作答过程图", style = MaterialTheme.typography.titleSmall)
             EvidencePreview(store, path)
+            if (path in preparedPaths) Text("已核对上传副本")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(enabled = !disabled, onClick = { editorPath = path }) { Text("裁剪／旋转副本") }
                 TextButton(enabled = !disabled, onClick = {
                     if (editorPath == path) editorPath = null
+                    onPrepared(path, null)
                     onPaths(paths.filterNot { it == path })
                 }) { Text("移除") }
             }
@@ -110,7 +113,7 @@ fun EvidencePanel(store: EvidenceStore, paths: List<String>, disabled: Boolean,
         }
         val editing = editorPath
         if (editing != null && editing in paths) {
-            UploadCopyEditor(store, editing, onClose = { editorPath = null })
+            UploadCopyEditor(store, editing, disabled, onPrepared = { onPrepared(editing, it) }, onClose = { editorPath = null })
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -133,42 +136,44 @@ fun EvidencePreview(store: EvidenceStore, path: String) {
 }
 
 @Composable
-private fun UploadCopyEditor(store: EvidenceStore, path: String, onClose: () -> Unit) {
+private fun UploadCopyEditor(store: EvidenceStore, path: String, disabled: Boolean, onPrepared: (ByteArray?) -> Unit, onClose: () -> Unit) {
     var left by rememberSaveable(path) { mutableStateOf(0f) }
     var top by rememberSaveable(path) { mutableStateOf(0f) }
     var right by rememberSaveable(path) { mutableStateOf(0f) }
     var bottom by rememberSaveable(path) { mutableStateOf(0f) }
     var rotation by rememberSaveable(path) { mutableStateOf(0) }
     val crop = UploadCrop(left, top, right, bottom, rotation)
+    var preparedBytes by remember(path) { mutableStateOf<ByteArray?>(null) }
     var preview by remember(path) { mutableStateOf<Bitmap?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
     var busy by remember(path) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun invalidate() { preview = null; error = null }
+    fun invalidate() { preview = null; preparedBytes = null; error = null; onPrepared(null) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("上传副本预处理（本地）", style = MaterialTheme.typography.titleMedium)
-        Text("旋转后裁去四边的姓名、学校等信息；检查完整题面和原作答仍在。原图不会改变。当前未接入发送功能。")
+        Text("旋转后裁去四边的姓名、学校等信息；检查完整题面和原作答仍在。原图不会改变。核对预览后才可使用此副本；原图不会发送。")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled = !busy, onClick = {
+            TextButton(enabled = !busy && !disabled, onClick = {
                 rotation = (rotation + 90) % 360; left = 0f; top = 0f; right = 0f; bottom = 0f; invalidate()
             }) { Text("顺时针旋转90°") }
-            TextButton(enabled = !busy, onClick = {
+            TextButton(enabled = !busy && !disabled, onClick = {
                 rotation = 0; left = 0f; top = 0f; right = 0f; bottom = 0f; invalidate()
             }) { Text("重置") }
         }
         listOf("裁左边" to left, "裁上边" to top, "裁右边" to right, "裁下边" to bottom).forEachIndexed { i, (label, value) ->
             Text("$label ${(value * 100).toInt()}%")
-            Slider(value = value, enabled = !busy, onValueChange = {
+            Slider(value = value, enabled = !busy && !disabled, onValueChange = {
                 when (i) { 0 -> left = it; 1 -> top = it; 2 -> right = it; 3 -> bottom = it }
                 invalidate()
             }, valueRange = 0f..0.45f)
         }
-        OutlinedButton(enabled = !busy, onClick = {
+        OutlinedButton(enabled = !busy && !disabled, onClick = {
             busy = true
             scope.launch {
                 try {
                     val bytes = store.uploadCopy(path, crop)
                     preview = withContext(Dispatchers.IO) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                    preparedBytes = bytes.takeIf { preview != null }
                     error = if (preview == null) "预览无法解码" else null
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { error = e.message ?: "处理失败" }
@@ -177,7 +182,10 @@ private fun UploadCopyEditor(store: EvidenceStore, path: String, onClose: () -> 
         }) { Text(if (busy) "处理中…" else "生成脱敏副本预览") }
         preview?.let { Image(it.asImageBitmap(), contentDescription = "待核对上传副本",
             modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp), contentScale = ContentScale.Fit) }
+        Button(enabled = !busy && !disabled && preparedBytes != null, onClick = {
+            onPrepared(checkNotNull(preparedBytes)); onClose()
+        }) { Text("已核对，使用此副本") }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        TextButton(enabled = !busy, onClick = onClose) { Text("关闭副本预览") }
+        TextButton(enabled = !busy && !disabled, onClick = onClose) { Text("关闭副本预览") }
     }
 }

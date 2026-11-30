@@ -71,6 +71,7 @@ fun AppRoot(container: AppContainer) {
         val result: Boot = try {
             withContext(Dispatchers.IO) {
                 container.repository.seedKnowledge(container.knowledgeTree)
+                container.recoverPendingAnalysisOnce()
                 container.repository.pruneUnreferencedCleanImages()
             }
             Boot.Ready

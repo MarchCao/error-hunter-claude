@@ -94,6 +94,7 @@ run_suite device-repository "$PKGDOT.data.ClosedLoopRepositoryTest,$PKGDOT.ui.En
 run_suite device-e2e "$PKGDOT.ClosedLoopE2ETest" || die "设备端到端测试未通过"
 run_suite student-pdf "$PKGDOT.StudentPdfDeviceTest" || die "学生PDF与干净题图测试未通过"
 run_suite original-evidence "$PKGDOT.EvidenceDeviceTest" || die "原始作答图测试未通过"
+run_suite ai-client "$PKGDOT.AiDeviceTest" || die "AI客户端或迁移测试未通过"
 adb exec-out run-as "$PKG" cat files/synthetic-student-pdf.png > "$OUT/synthetic-student-pdf.png"
 [ -s "$OUT/synthetic-student-pdf.png" ] || die "缺少合成PDF渲染证据"
 

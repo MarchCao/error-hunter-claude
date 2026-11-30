@@ -1,6 +1,11 @@
 package top.haice.errorhunter.claude.data
 
 import androidx.room.withTransaction
+import top.haice.errorhunter.claude.data.local.AnalysisRecordEntity
+import top.haice.errorhunter.claude.domain.AnalysisContext
+import top.haice.errorhunter.claude.domain.AnalysisValidation
+import top.haice.errorhunter.claude.domain.AnalysisValidator
+import top.haice.errorhunter.claude.domain.AnalysisEnvelope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.haice.errorhunter.claude.domain.QuestionGate
@@ -62,7 +67,10 @@ data class DraftSnapshot(
     val status: QuestionStatus,
     val revision: Int,
     val updatedAt: Long,
+    val analysis: AnalysisEnvelope? = null,
 )
+
+data class AnalysisTicket(val questionId: String, val requestId: String, val revision: Int, val candidateIds: Set<String>)
 
 sealed interface DraftSaveResult {
     data class Saved(val questionId: String, val status: QuestionStatus, val revision: Int) : DraftSaveResult
@@ -96,7 +104,7 @@ data class QuestionDetail(
  * 全部写入口。凡是涉及多张表的变更都在单个 Room 事务内完成（withTransaction）：
  * 要么全部成功，要么全部回滚。
  *
- * 不使用 AI：本类只处理家长手工录入（source=MANUAL）。
+ * 手工录入与经过验证的真实 AI 草稿均走同一个事务确认入口。
  */
 class ErrorRepository(
     private val db: AppDatabase,
@@ -190,6 +198,14 @@ class ErrorRepository(
             status = q.statusEnum(),
             revision = q.revision,
             updatedAt = q.updatedAt,
+            analysis = dao.latestSuccessfulAnalysis(q.id)?.takeIf { q.sourceEnum() == QuestionSource.REAL }?.let { record ->
+                val raw = record.responseJson ?: return@let null
+                runCatching {
+                val ids = runCatching { org.json.JSONObject(raw).getJSONObject("analysis").getJSONArray("knowledge_candidates") }
+                    .getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
+                (AnalysisValidator.validate(raw, AnalysisContext(record.requestId, ids)) as? AnalysisValidation.Valid)?.envelope
+                }.getOrNull()
+            },
         )
     }
 
@@ -208,6 +224,7 @@ class ErrorRepository(
             }
 
             require(existing == null || existing.childId == childId) { "草稿不属于当前孩子" }
+            require(existing?.statusEnum() != QuestionStatus.ANALYZING) { "正在分析，暂不能修改草稿" }
             val paths = input.originalImagePaths
             require(paths.size <= 2 && paths.distinct().size == paths.size) { "最多两张不同的原始作答图" }
             val hashes = withContext(Dispatchers.IO) {
@@ -225,6 +242,13 @@ class ErrorRepository(
             val answer = input.correctAnswer.trim().ifEmpty { null }
             val child0 = input.childAnswer.trim().ifEmpty { null }
             val note = input.note.trim().ifEmpty { null }
+            val previousAttempt = existing?.let { dao.firstAttempt(it.id) }
+            val previousCard = existing?.let { dao.errorSummary(it.id) }
+            val evidenceChanged = previousAttempt != null && evidencePaths(previousAttempt.originalImagePathsJson) != paths
+            val keepDerived = existing != null && previousCard != null && existing.sourceEnum() == QuestionSource.REAL && !evidenceChanged &&
+                existing.stemText == stem && existing.correctAnswer == answer && previousAttempt?.originalAnswer == child0 &&
+                existing.primaryNodeId == nodeId && existing.needsCleanImage == input.needsFigure &&
+                previousCard.errorType == input.errorType.name && previousCard.observedError == note
 
             val base = existing ?: QuestionEntity(
                 id = newId(), childId = child.id, displayNo = null, subjectId = SUBJECT_MATH,
@@ -239,6 +263,9 @@ class ErrorRepository(
                 primaryNodeId = nodeId, stemText = stem, correctAnswer = answer,
                 needsCleanImage = input.needsFigure, textHash = StemNormalizer.textHash(stem),
                 cleanImagePath = image, cleanImageVerified = image != null && input.cleanImageVerified,
+                source = if (evidenceChanged) QuestionSource.MANUAL.name else base.source,
+                answerType = if (keepDerived) base.answerType else AnswerType.UNKNOWN.name,
+                solutionStepsJson = if (keepDerived) base.solutionStepsJson else "[]",
                 updatedAt = now, revision = if (existing == null) 0 else existing.revision + 1,
             )
             val facts = nodeId?.let { dao.node(it) }?.let { NodeFacts(it.isLeaf, it.verified, it.active) }
@@ -261,15 +288,17 @@ class ErrorRepository(
             } else {
                 check(dao.updateQuestion(q) == 1) { "草稿更新失败" }
                 val a = dao.firstAttempt(q.id) ?: error("草稿缺少作答记录")
-                dao.upsertAttempt(a.copy(originalAnswer = child0, originalImagePathsJson = pathsJson, imageHashesJson = hashesJson))
+                dao.upsertAttempt(a.copy(originalAnswer = child0, originalWork = if (keepDerived) a.originalWork else null,
+                    originalImagePathsJson = pathsJson, imageHashesJson = hashesJson))
             }
             val attempt = dao.firstAttempt(q.id) ?: error("草稿缺少作答记录")
             dao.upsertErrorSummary(
-                ErrorSummaryEntity(
+                if (keepDerived && previousCard != null) previousCard else ErrorSummaryEntity(
                     questionId = q.id, sourceAttemptId = attempt.id, errorType = input.errorType.name,
                     evidenceStatus = EvidenceStatus.UNKNOWN.name, errorLocation = null, observedError = note,
                     possibleCause = null, correctAction = null, tip = null, studentSummaryJson = "{}",
-                    confidence = null, confirmedAt = null, model = null, promptVersion = null,
+                    confidence = null, confirmedAt = null, model = if (q.sourceEnum() == QuestionSource.REAL) previousCard?.model else null,
+                    promptVersion = if (q.sourceEnum() == QuestionSource.REAL) previousCard?.promptVersion else null,
                 ),
             )
             faults.check(FaultPoint.DURING_DRAFT_SAVE)
@@ -277,10 +306,76 @@ class ErrorRepository(
         }
     }
 
+    /** Only run on process initialization; no retry of possibly billed requests. */
+    suspend fun recoverInterruptedAnalysis() = db.withTransaction {
+        dao.interruptPendingAnalysis()
+        dao.recoverAnalyzingQuestions()
+    }
+
+    suspend fun beginAnalysis(childId: String, questionId: String, paths: List<String>, candidateIds: Set<String>): AnalysisTicket =
+        db.withTransaction {
+            val q = dao.question(questionId) ?: error("草稿不存在")
+            require(q.childId == childId && q.archivedAt == null &&
+                q.statusEnum() in setOf(QuestionStatus.DRAFT, QuestionStatus.NEED_CONFIRM)) { "草稿当前不能分析" }
+            val attempt = dao.firstAttempt(q.id) ?: error("缺少原始作答")
+            require(paths.isNotEmpty() && paths == evidencePaths(attempt.originalImagePathsJson)) { "原图已变化，请重新预览" }
+            val rid = UUID.randomUUID().toString()
+            val revision = q.revision + 1
+            check(dao.updateQuestion(q.copy(status = QuestionStatus.ANALYZING.name, revision = revision, updatedAt = clock.nowMillis())) == 1)
+            dao.insertAnalysis(AnalysisRecordEntity(rid, q.id, revision, "PENDING", null, clock.nowMillis()))
+            AnalysisTicket(q.id, rid, revision, candidateIds.toSet())
+        }
+
+    suspend fun failAnalysis(ticket: AnalysisTicket) = db.withTransaction {
+        val record = dao.analysis(ticket.requestId) ?: return@withTransaction
+        if (record.status != "PENDING" || record.questionId != ticket.questionId || record.draftRevision != ticket.revision) return@withTransaction
+        dao.updateAnalysis(record.copy(status = "FAILED"))
+        val q = dao.question(ticket.questionId)
+        if (q != null && q.statusEnum() == QuestionStatus.ANALYZING && q.revision == ticket.revision) {
+            check(dao.updateQuestion(q.copy(status = QuestionStatus.DRAFT.name, revision = q.revision + 1,
+                updatedAt = clock.nowMillis())) == 1)
+        }
+    }
+
+    /** Only a validated real envelope bound to the pending draft revision can fill a draft. Never confirms it. */
+    suspend fun completeAnalysis(ticket: AnalysisTicket, raw: String): DraftSnapshot = db.withTransaction {
+        val record = dao.analysis(ticket.requestId) ?: error("分析请求已失效")
+        val q = dao.question(ticket.questionId) ?: error("草稿已不存在")
+        require(record.status == "PENDING" && record.questionId == q.id && record.draftRevision == ticket.revision &&
+            q.revision == ticket.revision && q.statusEnum() == QuestionStatus.ANALYZING) { "旧分析结果已拒绝，未覆盖草稿" }
+        val envelope = (AnalysisValidator.validate(raw, AnalysisContext(ticket.requestId, ticket.candidateIds)) as? AnalysisValidation.Valid)
+            ?.envelope ?: error("分析结果契约无效")
+        val a = envelope.analysis
+        val node = a.primaryNodeId?.let { dao.node(it) }?.takeIf { it.active && it.isLeaf && it.verified }
+        val attempt = dao.firstAttempt(q.id) ?: error("原始作答记录不存在")
+        val now = clock.nowMillis()
+        var changed = q.copy(
+            stemText = a.stemText.trim(), correctAnswer = a.correctAnswer?.trim()?.takeIf { it.isNotEmpty() },
+            primaryNodeId = node?.id, answerType = a.answerType.name,
+            solutionStepsJson = org.json.JSONArray(a.solutionSteps).toString(), needsCleanImage = q.needsCleanImage || a.needsCleanImage,
+            cleanImageVerified = false, textHash = StemNormalizer.textHash(a.stemText), source = QuestionSource.REAL.name,
+            status = QuestionStatus.DRAFT.name, revision = q.revision + 1, updatedAt = now,
+        )
+        if (ConfirmValidator.blockers(candidate(changed, node?.let { facts(it) })).isEmpty())
+            changed = changed.copy(status = QuestionStatus.NEED_CONFIRM.name)
+        check(dao.updateQuestion(changed) == 1)
+        dao.upsertAttempt(attempt.copy(originalAnswer = a.originalAnswer?.trim()?.ifEmpty { null }, originalWork = a.originalWork))
+        dao.upsertErrorSummary(ErrorSummaryEntity(
+            questionId = q.id, sourceAttemptId = attempt.id, errorType = a.errorType.name,
+            evidenceStatus = a.evidenceStatus.name, errorLocation = a.errorLocation, observedError = a.observedError?.trim()?.ifEmpty { null },
+            possibleCause = a.possibleCause, correctAction = a.correctAction, tip = a.tip,
+            studentSummaryJson = org.json.JSONObject().put("where", a.studentSummary.where ?: org.json.JSONObject.NULL)
+                .put("why", a.studentSummary.why ?: org.json.JSONObject.NULL).put("next", a.studentSummary.next ?: org.json.JSONObject.NULL).toString(),
+            confidence = a.confidence, confirmedAt = null, model = envelope.model, promptVersion = envelope.promptVersion,
+        ))
+        check(dao.updateAnalysis(record.copy(status = "SUCCESS", responseJson = raw)) == 1)
+        loadDraft(q.id) ?: error("分析草稿回读失败")
+    }
+
     /** 放弃草稿（仅限未确认的题）。返回是否真的删除。 */
     suspend fun discardDraft(questionId: String): Boolean = db.withTransaction {
         val q = dao.question(questionId) ?: return@withTransaction false
-        if (q.statusEnum() == QuestionStatus.CONFIRMED) return@withTransaction false
+        if (q.statusEnum() in setOf(QuestionStatus.CONFIRMED, QuestionStatus.ANALYZING)) return@withTransaction false
         dao.deleteQuestion(questionId) == 1
     }
 

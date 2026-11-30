@@ -124,7 +124,7 @@ object AnalysisValidator {
         val usage = Usage(
             usageObj.reqInt("input_tokens").also { if (it < 0) fail("bad_type", "input_tokens 不能为负") },
             usageObj.reqInt("output_tokens").also { if (it < 0) fail("bad_type", "output_tokens 不能为负") },
-            usageObj.reqDouble("estimated_cost_cny").also { if (it < 0) fail("bad_type", "estimated_cost_cny 不能为负") },
+            usageObj.reqDouble("estimated_cost_cny").also { if (!it.isFinite() || it < 0) fail("bad_type", "estimated_cost_cny 必须是非负有限数") },
         )
 
         val a = o.reqObject("analysis")
@@ -184,7 +184,7 @@ object AnalysisValidator {
             confEl is JsonPrimitive && !confEl.isString -> {
                 val d = confEl.doubleOrNull ?: fail("confidence_type", "confidence 必须是数字或 null")
                 if (confEl.content == "true" || confEl.content == "false") fail("confidence_type", "confidence 必须是数字或 null")
-                if (d < 0.0 || d > 1.0) fail("confidence_range", "confidence 必须在 0~1")
+                if (!d.isFinite() || d < 0.0 || d > 1.0) fail("confidence_range", "confidence 必须在 0~1")
                 d
             }
             else -> fail("confidence_type", "confidence 必须是数字或 null")

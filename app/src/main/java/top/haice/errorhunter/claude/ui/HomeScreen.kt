@@ -76,7 +76,7 @@ fun HomeScreen(
         }
 
         Text(
-            "本版本提供手工录题、干净题图、草稿找回、错题本及学生练习卷。拍照和相册已接入，AI分析与每日复习将在后续版本提供。",
+            "本版本提供手工录题、干净题图、草稿找回、错题本及学生练习卷。拍照和相册已接入，AI分析需先配置代理，每日复习将在后续版本提供。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("home_scope_note"),

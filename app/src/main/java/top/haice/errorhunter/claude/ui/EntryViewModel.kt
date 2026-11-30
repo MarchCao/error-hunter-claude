@@ -3,6 +3,7 @@ package top.haice.errorhunter.claude.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -14,6 +15,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import top.haice.errorhunter.claude.AppContainer
+import top.haice.errorhunter.claude.data.AnalysisTicket
+import top.haice.errorhunter.claude.domain.AnalysisEnvelope
 import top.haice.errorhunter.claude.data.ConfirmResult
 import top.haice.errorhunter.claude.data.DraftInput
 import top.haice.errorhunter.claude.data.DraftSaveResult
@@ -31,6 +35,9 @@ data class EntryUiState(
     val blockers: List<String> = emptyList(),
     val saveState: SaveState = SaveState.Idle,
     val confirming: Boolean = false,
+    val analyzing: Boolean = false,
+    val analysis: AnalysisEnvelope? = null,
+    val formEpoch: Int = 0,
     val message: String? = null,
     val confirmedId: String? = null,
     val confirmedNo: Int? = null,
@@ -53,6 +60,7 @@ class EntryViewModel(
 
     private val mutex = Mutex()
     private var pending: Job? = null
+    private var analysisJob: Job? = null
     private var latest: DraftInput = DraftInput()
 
     init {
@@ -71,7 +79,7 @@ class EntryViewModel(
                     _ui.update {
                         it.copy(
                             loading = false, loadedForm = snap.input, draftId = snap.questionId,
-                            status = snap.status, blockers = blockers, saveState = SaveState.Saved,
+                            status = snap.status, blockers = blockers, saveState = SaveState.Saved, analysis = snap.analysis,
                         )
                     }
                 }
@@ -80,7 +88,7 @@ class EntryViewModel(
     }
 
     fun onFormChanged(form: DraftInput) {
-        if (_ui.value.confirming || _ui.value.discarded || _ui.value.confirmedId != null) return
+        if (_ui.value.analyzing || _ui.value.confirming || _ui.value.discarded || _ui.value.confirmedId != null) return
         latest = form
         _ui.update { it.copy(saveState = SaveState.Saving, message = null, leaveBlocked = false) }
         pending?.cancel()
@@ -92,6 +100,7 @@ class EntryViewModel(
 
     /** 离开页面（返回/切后台）前调用：先落库，**成功**才执行 [onDone]；失败则留在页面并提示。 */
     fun flushThen(onDone: () -> Unit) {
+        if (_ui.value.analyzing || _ui.value.confirming) return
         viewModelScope.launch {
             pending?.cancel()
             val ok = _ui.value.loading || flush()
@@ -146,8 +155,59 @@ class EntryViewModel(
         }
     }
 
+    /** UI sends only the exact, explicitly previewed JPEG byte arrays. No automatic invocation or retry. */
+    fun analyze(container: AppContainer, paths: List<String>, copies: List<ByteArray>) {
+        if (_ui.value.analyzing || _ui.value.confirming || _ui.value.loading) return
+        if (paths != latest.originalImagePaths || paths.isEmpty() || copies.size != paths.size) {
+            _ui.update { it.copy(message = "原图已变化，请重新准备副本") }
+            return
+        }
+        _ui.update { it.copy(analyzing = true, message = null) }
+        analysisJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var ticket: AnalysisTicket? = null
+            try {
+                val settings = container.proxySettings.load() ?: error("AI未配置，请先在我的页面设置代理")
+                pending?.cancel()
+                if (!flush()) error("草稿保存失败，没有发送图片")
+                val id = _ui.value.draftId ?: error("未找到已保存的草稿")
+                val tree = container.knowledgeTree
+                withContext(NonCancellable) {
+                    ticket = repo.beginAnalysis(childId, id, paths, tree.leaves().map { it.id }.toSet())
+                }
+                val active = checkNotNull(ticket)
+                _ui.update { it.copy(status = QuestionStatus.ANALYZING) }
+                val result = container.analysisClient.analyze(settings, active.requestId, tree, copies)
+                withContext(NonCancellable) {
+                    val snap = repo.completeAnalysis(active, result.responseJson)
+                    latest = snap.input
+                    val blockers = repo.confirmBlockers(snap.questionId)
+                    _ui.update { it.copy(loadedForm = snap.input, formEpoch = it.formEpoch + 1,
+                        status = snap.status, blockers = blockers, analysis = snap.analysis,
+                        saveState = SaveState.Saved, message = "AI建议已填入草稿，请核对题干、答案、错点和知识点后再入库") }
+                }
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) {
+                    ticket?.let { runCatching { repo.failAnalysis(it) } }
+                    val snap = _ui.value.draftId?.let { repo.loadDraft(it) }
+                    _ui.update { it.copy(status = snap?.status ?: it.status, message = "已停止等待，可能已产生费用；草稿保留") }
+                }
+                throw e
+            } catch (e: Exception) {
+                withContext(NonCancellable) {
+                    ticket?.let { runCatching { repo.failAnalysis(it) } }
+                    val snap = _ui.value.draftId?.let { repo.loadDraft(it) }
+                    _ui.update { it.copy(status = snap?.status ?: it.status, message = e.message ?: "分析失败，可继续手工录入") }
+                }
+            } finally {
+                _ui.update { it.copy(analyzing = false) }
+            }
+        }
+    }
+
+    fun cancelAnalysis() { analysisJob?.cancel() }
+
     fun confirm() {
-        if (_ui.value.confirming) return
+        if (_ui.value.confirming || _ui.value.analyzing) return
         _ui.update { it.copy(confirming = true, message = null) }
         viewModelScope.launch {
             pending?.cancel()
@@ -175,6 +235,7 @@ class EntryViewModel(
     }
 
     fun discard() {
+        if (_ui.value.analyzing || _ui.value.confirming) return
         val id = _ui.value.draftId ?: run {
             _ui.update { it.copy(discarded = true) }
             return

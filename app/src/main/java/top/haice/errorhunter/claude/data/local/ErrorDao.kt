@@ -101,6 +101,25 @@ interface ErrorDao {
     @Query("SELECT COUNT(*) FROM question WHERE status = 'CONFIRMED'")
     suspend fun confirmedCountAll(): Int
 
+    // ---- analysis provenance ----
+    @Insert
+    suspend fun insertAnalysis(record: AnalysisRecordEntity)
+
+    @Update
+    suspend fun updateAnalysis(record: AnalysisRecordEntity): Int
+
+    @Query("SELECT * FROM analysis_record WHERE requestId = :id")
+    suspend fun analysis(id: String): AnalysisRecordEntity?
+
+    @Query("SELECT * FROM analysis_record WHERE questionId = :id AND status = 'SUCCESS' ORDER BY createdAt DESC, requestId DESC LIMIT 1")
+    suspend fun latestSuccessfulAnalysis(id: String): AnalysisRecordEntity?
+
+    @Query("UPDATE analysis_record SET status = 'INTERRUPTED' WHERE status = 'PENDING'")
+    suspend fun interruptPendingAnalysis(): Int
+
+    @Query("UPDATE question SET status = 'DRAFT', revision = revision + 1 WHERE status = 'ANALYZING'")
+    suspend fun recoverAnalyzingQuestions(): Int
+
     // ---- attempt ----
     @Query("SELECT originalImagePathsJson FROM question_attempt")
     suspend fun originalImagePathLists(): List<String>

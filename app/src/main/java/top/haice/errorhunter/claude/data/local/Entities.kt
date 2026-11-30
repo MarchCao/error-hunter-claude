@@ -205,3 +205,17 @@ data class ReviewHistoryEntity(
     val resultingNextDate: String?,
     val needsParentExplanation: Boolean,
 )
+
+/** Local-only provenance. Pending requests survive process death; never retried automatically. */
+@Entity(tableName = "analysis_record",
+    foreignKeys = [ForeignKey(entity = QuestionEntity::class, parentColumns = ["id"],
+        childColumns = ["questionId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("questionId")])
+data class AnalysisRecordEntity(
+    @PrimaryKey val requestId: String,
+    val questionId: String,
+    val draftRevision: Int,
+    val status: String,
+    val responseJson: String?,
+    val createdAt: Long,
+)

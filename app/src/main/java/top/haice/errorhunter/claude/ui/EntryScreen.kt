@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -86,7 +87,7 @@ fun EntryScreen(
         }
         return
     }
-    EntryForm(container, ui, vm, onBack)
+    key(ui.formEpoch) { EntryForm(container, ui, vm, onBack) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -104,6 +105,10 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
     var originalPaths by rememberSaveable { mutableStateOf(ArrayList(init.originalImagePaths)) }
     var cleanPath by rememberSaveable { mutableStateOf(init.cleanImagePath) }
     var cleanVerified by rememberSaveable { mutableStateOf(init.cleanImageVerified) }
+    var prepared by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
+    var sendDialog by remember { mutableStateOf(false) }
+    var configured by remember { mutableStateOf(false) }
+    LaunchedEffect(container) { configured = runCatching { container.proxySettings.load() != null }.getOrDefault(false) }
     var imageBusy by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -137,10 +142,11 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             }
         }
     }
-    BackHandler(enabled = imageBusy) { }
+    val locked = imageBusy || ui.confirming || ui.analyzing
+    BackHandler(enabled = locked) { }
     val tree = container.knowledgeTree
     val nodeText = nodeId?.let { id -> tree.path(id).joinToString(" › ") { it.name }.ifEmpty { null } }
-    val canConfirm = ui.status == QuestionStatus.NEED_CONFIRM && ui.saveState == SaveState.Saved && !ui.confirming && !imageBusy
+    val canConfirm = ui.status == QuestionStatus.NEED_CONFIRM && ui.saveState == SaveState.Saved && !locked
 
     Column(
         modifier = Modifier
@@ -151,29 +157,55 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.flushThen(onBack) }, enabled = !imageBusy && !ui.confirming, modifier = Modifier.testTag("entry_back")) { Text("‹ 返回") }
+            TextButton(onClick = { vm.flushThen(onBack) }, enabled = !locked, modifier = Modifier.testTag("entry_back")) { Text("‹ 返回") }
             Text("录入错题", style = MaterialTheme.typography.titleLarge)
         }
         Text(
-            "支持拍照、相册与手工录入；原始作答与学生干净图分开保存。当前不会自动调用AI。",
+            "支持拍照、相册与手工录入；原始作答与学生干净图分开保存。只有家长核对脱敏副本并主动发送时才调用AI。",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        EvidencePanel(container.originals, originalPaths, imageBusy || ui.confirming,
-            onBusy = { imageBusy = it }, onPaths = { originalPaths = ArrayList(it); push() })
+        EvidencePanel(container.originals, originalPaths, locked,
+            onBusy = { imageBusy = it }, onPaths = {
+                originalPaths = ArrayList(it); prepared = prepared.filterKeys { path -> path in it }; push()
+            }, preparedPaths = prepared.keys, onPrepared = { path, bytes ->
+                prepared = if (bytes == null) prepared - path else prepared + (path to bytes)
+            })
+        SectionCard(title = "千问 AI 分析") {
+            if (!configured) Text("AI未配置。可继续手工录入；在「我的」设置真实代理后使用。")
+            else Text("已准备脱敏副本 ${prepared.keys.count { it in originalPaths }} / ${originalPaths.size}")
+            if (ui.analyzing) {
+                CircularProgressIndicator()
+                Text("正在等待真实分析，草稿已保存")
+                TextButton(onClick = { vm.cancelAnalysis() }) { Text("停止等待（可能已计费）") }
+            } else {
+                Button(enabled = configured && !locked && originalPaths.isNotEmpty() &&
+                    originalPaths.all { it in prepared }, onClick = { sendDialog = true },
+                    modifier = Modifier.fillMaxWidth().testTag("entry_analyze")) { Text("核对并发送脱敏副本") }
+            }
+            ui.analysis?.let { envelope ->
+                Text("上次AI建议（供家长核对，手工修订后以当前表单为准）")
+                Text("${envelope.model} · ${envelope.promptVersion} · ${envelope.requestId.take(8)}")
+                if (envelope.analysis.lowConfidence) Text("识别置信度较低或未知，请特别核对", color = MaterialTheme.colorScheme.error)
+                envelope.analysis.warnings.forEach { Text("注意：$it") }
+                envelope.analysis.solutionSteps.forEachIndexed { i, step -> Text("${i+1}. $step") }
+                LabeledValue("可能原因（AI推测）", envelope.analysis.possibleCause)
+                LabeledValue("下次怎么做（AI建议）", envelope.analysis.correctAction)
+            }
+        }
 
         OutlinedTextField(
-            value = stem, onValueChange = { stem = it; push() },
+            enabled = !locked, value = stem, onValueChange = { stem = it; push() },
             label = { Text("题目文字") }, minLines = 2,
             modifier = Modifier.fillMaxWidth().testTag("entry_stem"),
         )
         OutlinedTextField(
-            value = answer, onValueChange = { answer = it; push() },
+            enabled = !locked, value = answer, onValueChange = { answer = it; push() },
             label = { Text("正确答案") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("entry_answer"),
         )
         OutlinedTextField(
-            value = childAnswer, onValueChange = { childAnswer = it; push() },
+            enabled = !locked, value = childAnswer, onValueChange = { childAnswer = it; push() },
             label = { Text("孩子当时的答案（可不填）") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("entry_child_answer"),
         )
@@ -183,36 +215,36 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             ErrorType.values().forEach { t ->
                 FilterChip(
                     selected = errorType == t.name,
-                    onClick = { errorType = t.name; push() },
+                    onClick = { errorType = t.name; push() }, enabled = !locked,
                     label = { Text(t.label) },
                     modifier = Modifier.testTag("entry_errortype_${t.name}"),
                 )
             }
         }
         OutlinedTextField(
-            value = note, onValueChange = { note = it; push() },
+            enabled = !locked, value = note, onValueChange = { note = it; push() },
             label = { Text("错在哪里（可不填）") }, minLines = 2,
             modifier = Modifier.fillMaxWidth().testTag("entry_note"),
         )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = needsFigure, onCheckedChange = { needsFigure = it; push() }, modifier = Modifier.testTag("entry_needs_figure"))
+            Checkbox(checked = needsFigure, enabled = !locked, onCheckedChange = { needsFigure = it; push() }, modifier = Modifier.testTag("entry_needs_figure"))
             Text("这道题要看图形或表格才能做")
         }
         SectionCard(title = "学生干净题图") {
             Text("只导入完整题面或必要图形，不得含答案、孩子作答或老师批注。换图后必须重新核对。")
             cleanPath?.let { CleanImagePreview(container.cleanImages, it) }
             OutlinedButton(
-                onClick = { imagePicker.launch("image/*") }, enabled = !imageBusy && !ui.confirming,
+                onClick = { imagePicker.launch("image/*") }, enabled = !locked,
                 modifier = Modifier.fillMaxWidth().testTag("entry_pick_clean_image"),
             ) { Text(if (imageBusy) "正在导入…" else if (cleanPath == null) "导入干净题图" else "更换干净题图") }
             if (cleanPath != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = cleanVerified, enabled = !imageBusy && !ui.confirming,
+                    Checkbox(checked = cleanVerified, enabled = !locked,
                         onCheckedChange = { cleanVerified = it; push() }, modifier = Modifier.testTag("entry_verify_clean_image"))
                     Text("我已核对：题图完整，不含答案、作答和批注")
                 }
-                TextButton(enabled = !imageBusy && !ui.confirming, onClick = {
+                TextButton(enabled = !locked, onClick = {
                     cleanPath = null; cleanVerified = false; push()
                 }) { Text("移除题图") }
             }
@@ -221,7 +253,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
 
         Text("知识点", style = MaterialTheme.typography.titleMedium)
         Text(nodeText ?: "还没有选择", modifier = Modifier.testTag("entry_node_text"))
-        OutlinedButton(onClick = { pickerOpen = true }, modifier = Modifier.fillMaxWidth().testTag("entry_pick_node")) {
+        OutlinedButton(onClick = { pickerOpen = true }, enabled = !locked, modifier = Modifier.fillMaxWidth().testTag("entry_pick_node")) {
             Text(if (nodeId == null) "选择知识点" else "更换知识点")
         }
 
@@ -258,12 +290,33 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             modifier = Modifier.fillMaxWidth().testTag("entry_confirm"),
         ) { Text("核对无误，确认入库") }
         if (ui.draftId != null) {
-            OutlinedButton(onClick = { discardOpen = true }, enabled = !imageBusy && !ui.confirming, modifier = Modifier.fillMaxWidth().testTag("entry_discard")) {
+            OutlinedButton(onClick = { discardOpen = true }, enabled = !locked, modifier = Modifier.fillMaxWidth().testTag("entry_discard")) {
                 Text("放弃这份草稿")
             }
         }
     }
 
+    if (sendDialog) {
+        var agree by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { sendDialog = false },
+            title = { Text("确认发送给阿里云百炼？") },
+            text = {
+                Column {
+                    Text("仅发送刚才核对的 JPEG 副本和标准知识点候选，不发送孩子档案或原始照片文件。模型分析可能产生费用；结果会填入当前草稿，覆盖当前题干、答案与错点，请随后核对。")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = agree, onCheckedChange = { agree = it })
+                        Text("我是监护人，已确认副本无姓名、学校等个人信息，了解供应商政策及费用并同意本次发送")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = agree && !locked && originalPaths.all { it in prepared }, onClick = {
+                    sendDialog = false
+                    vm.analyze(container, originalPaths.toList(), originalPaths.map { prepared.getValue(it) })
+                }) { Text("确认发送") }
+            },
+            dismissButton = { TextButton(onClick = { sendDialog = false }) { Text("取消") } })
+    }
     if (pickerOpen) {
         KnowledgePickerDialog(
             tree = tree,

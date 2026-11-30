@@ -1,0 +1,107 @@
+package top.haice.errorhunter.claude.data
+
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
+import top.haice.errorhunter.claude.domain.AnalysisContext
+import top.haice.errorhunter.claude.domain.AnalysisValidation
+import top.haice.errorhunter.claude.domain.AnalysisValidator
+import top.haice.errorhunter.claude.domain.AnalysisEnvelope
+import top.haice.errorhunter.claude.domain.KnowledgeTree
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+class AnalysisClient {
+    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(95, TimeUnit.SECONDS).callTimeout(100, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
+
+    data class Result(val envelope: AnalysisEnvelope, val responseJson: String)
+    private data class Reply(val code: Int, val body: String)
+
+    private suspend fun request(req: Request): Reply = suspendCancellableCoroutine { cont ->
+        val call = http.newCall(req)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(IOException("代理通信失败或超时；可能已产生费用，不会自动重试"))
+            }
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val reply = response.use {
+                        val source = it.body?.source() ?: error("代理返回空响应")
+                        val buffer = okio.Buffer()
+                        while (true) {
+                            val n = source.read(buffer, 8192)
+                            if (n < 0) break
+                            require(buffer.size <= 512L * 1024) { "代理响应过大" }
+                        }
+                        Reply(it.code, buffer.readUtf8())
+                    }
+                    if (cont.isActive) cont.resume(reply)
+                } catch (e: Exception) {
+                    if (cont.isActive) cont.resumeWithException(IOException("代理响应无法读取"))
+                }
+            }
+        })
+    }
+
+    suspend fun analyze(settings: ProxySettings, requestId: String, tree: KnowledgeTree,
+        images: List<ByteArray>): Result {
+        require(images.size in 1..2 && images.all { it.size in 1..5 * 1024 * 1024 })
+        val base = ProxyAddress.normalize(settings.baseUrl, top.haice.errorhunter.claude.BuildConfig.DEBUG)
+        // No vendor URL or vendor key in client. Expected model is obtained from the configured proxy.
+        val healthReply = request(Request.Builder().url("$base/health").build())
+        require(healthReply.code == 200) { "AI代理未就绪" }
+        val health = JSONObject(healthReply.body)
+        require(health.optString("status") == "ready" && health.opt("mock_mode") == false &&
+            health.opt("key_configured") == true && health.opt("real_analysis_enabled") == true &&
+            health.opt("pricing_confirmed") == true) { "真实AI未配置、未启用或计价未核实" }
+        val expectedModel = health.getString("model")
+        require(expectedModel.matches(Regex("[A-Za-z0-9._-]{1,100}"))) { "代理模型配置无效" }
+        val nodes = tree.leaves()
+        val allowed = nodes.map { it.id }.toSet()
+        val body = withContext(Dispatchers.Default) {
+            val candidates = JSONArray()
+            nodes.forEach { candidates.put(JSONObject().put("id", it.id).put("name", it.name)) }
+            val encoded = JSONArray()
+            images.forEachIndexed { i, bytes ->
+                encoded.put(JSONObject().put("role", if (i == 0) "original" else "work")
+                    .put("mime", "image/jpeg").put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+            }
+            JSONObject().put("request_id", requestId).put("schema_version", 1).put("subject", "math")
+                .put("grade", 5).put("knowledge_tree_version", tree.version).put("images", encoded)
+                .put("candidate_nodes", candidates).put("parent_note", "").toString()
+        }
+        val reply = request(Request.Builder().url("$base/v1/analyze")
+            .header("Authorization", "Bearer " + settings.token)
+            .post(body.toRequestBody("application/json".toMediaType())).build())
+        if (reply.code != 200) error(when (reply.code) {
+            401 -> "代理认证失败，请检查访问令牌"
+            409 -> "请求重复或状态未知；不会自动再次扣费"
+            429 -> "预算不足或调用过于频繁"
+            413 -> "图片过大，请重新裁剪"
+            422 -> "AI结果结构无效，未采用结果"
+            503 -> "代理尚未配置或预算存储不可用"
+            504 -> "分析超时，可能已产生费用"
+            else -> "AI调用失败（HTTP ${reply.code}），可继续手工录入"
+        })
+        val valid = AnalysisValidator.validate(reply.body, AnalysisContext(requestId, allowed, allowMock = false))
+        val envelope = (valid as? AnalysisValidation.Valid)?.envelope ?: error("AI结果未通过客户端契约校验")
+        require(envelope.model == expectedModel || (envelope.model.startsWith("$expectedModel-") &&
+            envelope.model.removePrefix("$expectedModel-").matches(Regex("[0-9-]+")))) { "返回的模型与代理配置不符" }
+        return Result(envelope, reply.body)
+    }
+}
