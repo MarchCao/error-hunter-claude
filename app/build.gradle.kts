@@ -7,6 +7,11 @@ plugins {
 }
 
 // 构建出的 APK 记录「完整提交 SHA」。CI 会 checkout PR 的 head 提交，所以这里与 PR 页面显示的 SHA 一致。
+// -PehTests=jvm：只跑纯 JVM 单测（构建门槛）；-PehTests=robolectric：只跑 Robolectric（独立任务）；不传：全部。
+val ehTests: String? = providers.gradleProperty("ehTests").orNull
+val robolectricClasses = listOf("*ClosedLoopRepositoryTest", "*EntryViewModelSaveFailureTest")
+val unitResultsDir = layout.buildDirectory.dir("test-results/unit-${ehTests ?: "all"}")
+
 val gitSha: String = providers.exec {
     commandLine("git", "rev-parse", "HEAD")
     isIgnoreExitValue = true
@@ -110,6 +115,11 @@ android {
                 it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
                 it.systemProperty("robolectric.logging", "stdout")
                 it.systemProperty("robolectric.logging.enabled", "true")
+                when (ehTests) {
+                    "jvm" -> robolectricClasses.forEach { c -> it.filter.excludeTestsMatching(c) }
+                    "robolectric" -> robolectricClasses.forEach { c -> it.filter.includeTestsMatching(c) }
+                }
+                it.reports.junitXml.outputLocation.set(unitResultsDir)
                 it.testLogging {
                     events("passed", "failed", "skipped")
                     showStandardStreams = true

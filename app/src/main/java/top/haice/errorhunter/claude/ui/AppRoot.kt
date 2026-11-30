@@ -65,7 +65,7 @@ object Routes {
 fun AppRoot(container: AppContainer) {
     // 启动时先把知识树写入数据库；资产无效就明确报错，不用空数据假装可用。
     val boot by produceState<Boot>(Boot.Loading, container) {
-        value = try {
+        val result: Boot = try {
             withContext(Dispatchers.IO) { container.repository.seedKnowledge(container.knowledgeTree) }
             Boot.Ready
         } catch (e: CancellationException) {
@@ -73,6 +73,7 @@ fun AppRoot(container: AppContainer) {
         } catch (e: Exception) {
             Boot.Failed("知识点资料加载失败，暂时不能使用：${e.message}")
         }
+        value = result
     }
     val childFlow = remember(container) {
         container.repository.observeChild().map<ChildEntity?, ChildState> { ChildState.Loaded(it) }

@@ -12,7 +12,15 @@ mkdir -p "$OUT"
 SUMMARY="$OUT/SUMMARY.txt"
 : > "$SUMMARY"
 say() { echo "$*" | tee -a "$SUMMARY"; }
-die() { say "FAIL: $*"; adb logcat -d > "$OUT/logcat-on-failure.txt" 2>&1 || true; exit 1; }
+die() {
+  say "FAIL: $*"
+  adb logcat -d > "$OUT/logcat-on-failure.txt" 2>&1 || true
+  # 测试超时时由 ClosedLoopUiFlow 写在应用 files 目录里的语义树与截图
+  for f in $(adb shell run-as "$PKG" ls files 2>/dev/null | tr -d '\r' | grep '^ui-timeout-' || true); do
+    adb exec-out run-as "$PKG" cat "files/$f" > "$OUT/$f" 2>/dev/null || true
+  done
+  exit 1
+}
 
 say "被测提交: $COMMIT"
 say "开始时间(UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"

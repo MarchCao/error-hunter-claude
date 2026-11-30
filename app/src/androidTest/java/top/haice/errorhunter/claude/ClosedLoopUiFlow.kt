@@ -2,12 +2,21 @@ package top.haice.errorhunter.claude
 
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.test.platform.app.InstrumentationRegistry
+import android.graphics.Bitmap
+import android.util.Log
+import java.io.File
 import top.haice.errorhunter.claude.domain.KnowledgeTree
 
 /** C1 闭环在界面上的每一步。端到端测试与「杀进程重启」测试共用，保证走的是同一条真实路径。 */
@@ -20,20 +29,51 @@ object ClosedLoopUiFlow {
     const val LEAF_ID = "M_DEC_DIV_02"
     const val LEAF_NAME = "除数是小数的小数除法"
 
+    /** 等待条件；超时则把语义树和截图写到应用 files 目录（ci-emulator.sh 会取走），再抛出原异常。 */
+    private fun ComposeTestRule.waitOrDump(key: String, timeoutMs: Long, condition: () -> Boolean) {
+        try {
+            waitUntil(timeoutMs, condition)
+        } catch (t: Throwable) {
+            dumpUi(key)
+            throw t
+        }
+    }
+
+    fun ComposeTestRule.dumpUi(key: String) {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val safe = key.replace(Regex("[^A-Za-z0-9_]"), "_").take(60)
+        runCatching {
+            val sb = StringBuilder()
+            onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().forEach { dumpNode(it, 0, sb) }
+            File(ctx.filesDir, "ui-timeout-$safe.txt").writeText(sb.toString())
+            Log.e("EH_UI_TIMEOUT", "$key\n$sb")
+        }
+        runCatching {
+            val bmp = onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+            File(ctx.filesDir, "ui-timeout-$safe.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private fun dumpNode(n: SemanticsNode, depth: Int, sb: StringBuilder) {
+        sb.append("  ".repeat(depth)).append("Node#").append(n.id).append(' ')
+            .append(n.config.joinToString { "${it.key.name}=${it.value}" }).append('\n')
+        n.children.forEach { dumpNode(it, depth + 1, sb) }
+    }
+
     fun ComposeTestRule.waitForTag(tag: String, timeoutMs: Long = 20_000) {
-        waitUntil(timeoutMs) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        waitOrDump("waitForTag_$tag", timeoutMs) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     }
 
     fun ComposeTestRule.waitGone(tag: String, timeoutMs: Long = 20_000) {
-        waitUntil(timeoutMs) { onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+        waitOrDump("waitGone_$tag", timeoutMs) { onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
     }
 
     fun ComposeTestRule.waitEnabled(tag: String, timeoutMs: Long = 20_000) {
-        waitUntil(timeoutMs) { runCatching { onNodeWithTag(tag).assertIsEnabled() }.isSuccess }
+        waitOrDump("waitEnabled_$tag", timeoutMs) { runCatching { onNodeWithTag(tag).assertIsEnabled() }.isSuccess }
     }
 
     fun ComposeTestRule.waitSaved(timeoutMs: Long = 20_000) {
-        waitUntil(timeoutMs) {
+        waitOrDump("waitSaved", timeoutMs) {
             runCatching { onNodeWithTag("entry_save_status").assertTextContains("草稿已自动保存", substring = true) }.isSuccess
         }
     }
@@ -41,12 +81,12 @@ object ClosedLoopUiFlow {
     fun ComposeTestRule.createChildThroughUi() {
         waitForTag("onboarding_title")
         onNodeWithTag("onboarding_nickname").performTextInput(NICKNAME)
-        onNodeWithTag("onboarding_start").performClick()
+        onNodeWithTag("onboarding_start").performScrollTo().performClick()
         waitForTag("home_greeting")
     }
 
     fun ComposeTestRule.openEntryFromHome() {
-        onNodeWithTag("home_add").performClick()
+        onNodeWithTag("home_add").performScrollTo().performClick()
         waitForTag("entry_stem")
     }
 

@@ -86,11 +86,11 @@ class ClosedLoopE2ETest {
         assertEquals(1, count("SELECT COUNT(*) FROM question WHERE status = 'DRAFT'"))
 
         // 3 草稿可找回：返回首页 → 草稿列表里有它 → 点进去文字还在
-        compose.onNodeWithTag("entry_back").performClick()
+        compose.onNodeWithTag("entry_back").performScrollTo().performClick()
         compose.waitForTag("home_draft_row")
         compose.onAllNodesWithTag("home_draft_row").assertCountEquals(1)
         compose.onNodeWithTag("home_draft_row").assertTextContains(STEM, substring = true)
-        compose.onNodeWithTag("home_draft_row").performClick()
+        compose.onNodeWithTag("home_draft_row").performScrollTo().performClick()
         compose.waitForTag("entry_stem")
         compose.onNodeWithTag("entry_stem").assertTextContains(STEM, substring = true)
         compose.onNodeWithTag("entry_answer").assertTextContains("9", substring = true)
@@ -121,7 +121,7 @@ class ClosedLoopE2ETest {
 
         // 7 从错题本打开同一题
         compose.onNodeWithTag("errorbook_row").assertTextContains(STEM, substring = true)
-        compose.onNodeWithTag("errorbook_row").performClick()
+        compose.onNodeWithTag("errorbook_row").performScrollTo().performClick()
         compose.waitForTag("detail_stem")
         compose.onNodeWithTag("detail_no").assertTextEquals("第 1 题")
         compose.onNodeWithTag("detail_stem").assertTextEquals(STEM)

@@ -118,7 +118,7 @@ class RestartPersistenceTest {
         compose.onNodeWithTag("nav_errorbook").performClick()
         compose.waitForTag("errorbook_row")
         compose.onAllNodesWithTag("errorbook_row").assertCountEquals(1)
-        compose.onNodeWithTag("errorbook_row").performClick()
+        compose.onNodeWithTag("errorbook_row").performScrollTo().performClick()
         compose.waitForTag("detail_stem")
         compose.onNodeWithTag("detail_stem").assertTextEquals(STEM)
         compose.onNodeWithTag("detail_no").assertTextEquals("第 1 题")

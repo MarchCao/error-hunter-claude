@@ -44,3 +44,16 @@
 - 沙箱 Maven/Google 仓库 403 → 改用 GitHub Actions 构建。
 - 私有仓库 Actions 因账号计费失败无法启动 → 用户将仓库改为公开后恢复。
 - 初始提交曾含私有 Drive 链接 → 已重写历史并脱敏；旧提交对象可能仍可按完整 SHA 取到（见交付说明）。
+
+## 更新（基准 ee9f07c 之后，CI 46322411820 经审查）
+| 层 | 结果 |
+|---|---|
+| 纯 JVM 单测 | 58/58 通过 |
+| 模拟器（API 34）Repository 测试 | 17/17 通过 |
+| 模拟器 EntryViewModel 保存失败测试 | 2/2 通过 |
+| 模拟器 UI E2E | 1/2 通过；`ClosedLoopE2ETest:90` 等 `home_draft_row` 超时（返回按钮未滚入屏幕，已修复待验证） |
+| 杀进程重启（不清数据） | **未跑** |
+| Robolectric（JVM，不是真机） | 19 项全部失败：android-all 下载 HTTP 429，**BLOCKED_INFRA_429**；已拆为独立非门槛任务，测试与失败状态保留 |
+| 签名策略 / Debug APK 验签 | 通过 |
+
+C1 **未完成**：E2E 与杀进程重启尚未全部跑通，且仍缺干净题图和学生版 PDF。

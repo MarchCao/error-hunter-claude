@@ -42,5 +42,6 @@ check "真实 package 行：release + 公开测试密钥必须失败" nz env FAK
 check "versionName 不一致必须失败" nz env FAKE_BADGING="$REAL" FAKE_CERT=bbbb "${V[@]:0}" --kind release --package top.haice.errorhunter.claude --version-name 9.9 --version-code 2
 sed -E "s/name='top.haice.errorhunter.claude'/name='top.haice.errorhunter.claude.debug'/; s/versionName='0.2.0-c1'/versionName='0.2.0-c1-debug'/" "$REAL" > "$T/debug-line.txt"
 check "debug 测试包 + 公开测试密钥通过" 0 env FAKE_BADGING="$T/debug-line.txt" "${V[@]:0}" --kind debug --package top.haice.errorhunter.claude.debug --version-name 0.2.0-c1-debug --version-code 2
+check "完整真实 debug badging（CI 产物）+ 公开测试密钥通过" 0 env FAKE_BADGING="$ROOT/scripts/fixtures/badging-debug.actual.txt" "${V[@]:0}" --kind debug --package top.haice.errorhunter.claude.debug --version-name 0.2.0-c1-debug --version-code 2
 [ -s "$T/out/badging-release.txt" ] || { echo "FAIL 没有保存完整 badging"; fails=$((fails+1)); }
 [ "$fails" -eq 0 ] && echo "ALL OK" || { echo "$fails 项失败"; exit 1; }
