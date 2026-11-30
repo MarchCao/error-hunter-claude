@@ -29,7 +29,7 @@ def valid_config(cfg):
         host = u.hostname or ""
         if u.scheme != "https" or u.username or u.password or u.query or u.fragment:
             return False
-        if not (host.endswith(".maas.aliyuncs.com") or re.fullmatch(r"dashscope(?:-[a-z0-9-]+)?\\.aliyuncs\\.com", host)):
+        if not (host.endswith(".maas.aliyuncs.com") or re.fullmatch(r"dashscope(?:-[a-z0-9-]+)?[.]aliyuncs[.]com", host)):
             return False
         if u.path.rstrip("/") != "/compatible-mode/v1":
             return False
