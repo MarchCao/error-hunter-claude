@@ -65,7 +65,7 @@ class RestartPersistenceTest {
         val tree = KnowledgeAssets.loadMathGrade5(app)
         scenario = ActivityScenario.launch(MainActivity::class.java)
 
-        compose.createChildThroughUi()
+        compose.createChildThroughUi(semanticActivation = true)
         compose.openEntryFromHome()
         compose.typeStemAndAnswers()
         compose.pickKnowledgePoint(tree, LEAF_ID)

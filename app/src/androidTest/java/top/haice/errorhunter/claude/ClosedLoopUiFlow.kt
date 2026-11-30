@@ -1,5 +1,8 @@
 package top.haice.errorhunter.claude
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -78,10 +81,20 @@ object ClosedLoopUiFlow {
         }
     }
 
-    fun ComposeTestRule.createChildThroughUi() {
+    fun ComposeTestRule.createChildThroughUi(semanticActivation: Boolean = false) {
         waitForTag("onboarding_title")
         onNodeWithTag("onboarding_nickname").performTextInput(NICKNAME)
-        onNodeWithTag("onboarding_start").performScrollTo().performClick()
+        waitEnabled("onboarding_start")
+        val start = onNodeWithTag("onboarding_start").performScrollTo().assertIsDisplayed()
+        if (semanticActivation) {
+            // Restart setup exercises the real UI callback without relying on IME/touch
+            // positioning. The independent fullClosedLoopThroughTheUi keeps touch testing.
+            start.performSemanticsAction(SemanticsActions.OnClick) { action ->
+                check(action()) { "建档按钮的语义动作未被处理" }
+            }
+        } else {
+            start.performClick()
+        }
         waitForTag("home_greeting")
     }
 
