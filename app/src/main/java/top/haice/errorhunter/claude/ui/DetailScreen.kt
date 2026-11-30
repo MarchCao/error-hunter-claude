@@ -78,6 +78,15 @@ fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit
                     LabeledValue("正确答案", q.correctAnswer, tag = "detail_answer")
                     LabeledValue("孩子当时的答案", d.attempt?.originalAnswer, tag = "detail_child_answer")
                 }
+                val evidencePaths = d.attempt?.originalImagePathsJson?.let { raw ->
+                    runCatching {
+                        val a = org.json.JSONArray(raw)
+                        (0 until a.length()).map { a.getString(it) }
+                    }.getOrDefault(emptyList())
+                }.orEmpty()
+                if (evidencePaths.isNotEmpty()) SectionCard(title = "原始作答证据（仅家长）") {
+                    evidencePaths.forEach { EvidencePreview(container.originals, it) }
+                }
                 SectionCard(title = "知识点") {
                     Text(
                         d.nodePath.joinToString(" › ").ifEmpty { "未选择" },

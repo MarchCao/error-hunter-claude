@@ -49,10 +49,11 @@ data class DraftInput(
     val primaryNodeId: String? = null,
     val cleanImagePath: String? = null,
     val cleanImageVerified: Boolean = false,
+    val originalImagePaths: List<String> = emptyList(),
 ) {
     val isBlank: Boolean
         get() = stemText.isBlank() && correctAnswer.isBlank() && childAnswer.isBlank() &&
-            note.isBlank() && primaryNodeId == null && errorType == ErrorType.UNKNOWN && !needsFigure && cleanImagePath == null
+            note.isBlank() && primaryNodeId == null && errorType == ErrorType.UNKNOWN && !needsFigure && cleanImagePath == null && originalImagePaths.isEmpty()
 }
 
 data class DraftSnapshot(
@@ -103,6 +104,7 @@ class ErrorRepository(
     private val faults: FaultInjector = FaultInjector.NONE,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val cleanImages: CleanImageStore? = null,
+    private val originals: EvidenceStore? = null,
 ) {
     private val dao = db.errorDao()
 
@@ -161,6 +163,7 @@ class ErrorRepository(
 
     suspend fun pruneUnreferencedCleanImages() {
         cleanImages?.pruneUnreferenced(dao.cleanImagePaths().toSet())
+        originals?.prune(dao.originalImagePathLists().flatMap { evidencePaths(it) }.toSet())
     }
 
     fun observeDrafts(childId: String): Flow<List<QuestionEntity>> = dao.observeDrafts(childId)
@@ -182,6 +185,7 @@ class ErrorRepository(
                 primaryNodeId = q.primaryNodeId,
                 cleanImagePath = q.cleanImagePath,
                 cleanImageVerified = q.cleanImageVerified,
+                originalImagePaths = attempt?.let { evidencePaths(it.originalImagePathsJson) }.orEmpty(),
             ),
             status = q.statusEnum(),
             revision = q.revision,
@@ -204,8 +208,18 @@ class ErrorRepository(
             }
 
             require(existing == null || existing.childId == childId) { "草稿不属于当前孩子" }
+            val paths = input.originalImagePaths
+            require(paths.size <= 2 && paths.distinct().size == paths.size) { "最多两张不同的原始作答图" }
+            val hashes = withContext(Dispatchers.IO) {
+                paths.map { originals?.normalizedHash(it) ?: error("原图存储不可用") }
+            }
             val image = input.cleanImagePath
-            if (image != null) require(isCleanImage(image, existing?.id)) { "题图不可用，请重新导入" }
+            if (image != null) {
+                val file = withContext(Dispatchers.IO) { cleanImages?.verifiedFile(image) }
+                require(file != null && file.nameWithoutExtension !in hashes) { "干净题图不可用或与原始作答图相同，请移除并重新导入" }
+            }
+            val pathsJson = org.json.JSONArray(paths).toString()
+            val hashesJson = org.json.JSONArray(hashes).toString()
             val nodeId = input.primaryNodeId?.takeIf { dao.node(it) != null }
             val stem = input.stemText.trim()
             val answer = input.correctAnswer.trim().ifEmpty { null }
@@ -228,7 +242,7 @@ class ErrorRepository(
                 updatedAt = now, revision = if (existing == null) 0 else existing.revision + 1,
             )
             val facts = nodeId?.let { dao.node(it) }?.let { NodeFacts(it.isLeaf, it.verified, it.active) }
-            val complete = ConfirmValidator.blockers(candidate(q.copy(status = QuestionStatus.NEED_CONFIRM.name), facts)).isEmpty()
+            val complete = ConfirmValidator.blockers(candidate(q.copy(status = QuestionStatus.NEED_CONFIRM.name), facts, image != null)).isEmpty()
             val current = q.statusEnum()
             val target = if (complete) QuestionStatus.NEED_CONFIRM else QuestionStatus.DRAFT
             if (target != current) {
@@ -240,14 +254,14 @@ class ErrorRepository(
                 dao.insertQuestion(q)
                 dao.upsertAttempt(
                     QuestionAttemptEntity(
-                        id = newId(), questionId = q.id, originalImagePathsJson = "[]", imageHashesJson = "[]",
+                        id = newId(), questionId = q.id, originalImagePathsJson = pathsJson, imageHashesJson = hashesJson,
                         originalAnswer = child0, originalWork = null, capturedAt = now,
                     ),
                 )
             } else {
                 check(dao.updateQuestion(q) == 1) { "草稿更新失败" }
                 val a = dao.firstAttempt(q.id) ?: error("草稿缺少作答记录")
-                dao.upsertAttempt(a.copy(originalAnswer = child0))
+                dao.upsertAttempt(a.copy(originalAnswer = child0, originalImagePathsJson = pathsJson, imageHashesJson = hashesJson))
             }
             val attempt = dao.firstAttempt(q.id) ?: error("草稿缺少作答记录")
             dao.upsertErrorSummary(
@@ -385,24 +399,32 @@ class ErrorRepository(
 
     private fun facts(n: KnowledgeNodeEntity) = NodeFacts(isLeaf = n.isLeaf, verified = n.verified, active = n.active)
 
-    private suspend fun candidate(q: QuestionEntity, node: NodeFacts?) = ConfirmCandidate(
+    private suspend fun candidate(q: QuestionEntity, node: NodeFacts?, imageValid: Boolean? = null) = ConfirmCandidate(
         status = q.statusEnum(),
         source = q.sourceEnum(),
         archived = q.archivedAt != null,
         stemText = q.stemText,
         correctAnswer = q.correctAnswer,
         needsCleanImage = q.needsCleanImage,
-        hasCleanImage = isCleanImage(q.cleanImagePath, q.id),
+        hasCleanImage = imageValid ?: isCleanImage(q.cleanImagePath, q.id),
         cleanImageVerified = q.cleanImageVerified,
         primaryNodeId = q.primaryNodeId,
         node = node,
     )
+
+    private fun evidencePaths(json: String): List<String> {
+        val a = org.json.JSONArray(json)
+        return (0 until a.length()).map { a.getString(it) }
+    }
 
     /** Exact allow-list plus file hash and explicit separation from evidence. */
     private suspend fun isCleanImage(path: String?, questionId: String?): Boolean {
         val file = withContext(Dispatchers.IO) { cleanImages?.verifiedFile(path) } ?: return false
         val attempt = questionId?.let { dao.firstAttempt(it) } ?: return true
         return runCatching {
+            val evidence = evidencePaths(attempt.originalImagePathsJson)
+            val actualHashes = withContext(Dispatchers.IO) { evidence.map { originals?.normalizedHash(it) ?: error("原图存储不可用") } }
+            if (file.nameWithoutExtension in actualHashes) return false
             val paths = org.json.JSONArray(attempt.originalImagePathsJson)
             val hashes = org.json.JSONArray(attempt.imageHashesJson)
             (0 until paths.length()).none { paths.optString(it) == path } &&

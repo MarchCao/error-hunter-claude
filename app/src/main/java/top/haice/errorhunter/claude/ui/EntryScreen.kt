@@ -101,6 +101,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
     var errorType by rememberSaveable { mutableStateOf(init.errorType.name) }
     var needsFigure by rememberSaveable { mutableStateOf(init.needsFigure) }
     var nodeId by rememberSaveable { mutableStateOf(init.primaryNodeId) }
+    var originalPaths by rememberSaveable { mutableStateOf(ArrayList(init.originalImagePaths)) }
     var cleanPath by rememberSaveable { mutableStateOf(init.cleanImagePath) }
     var cleanVerified by rememberSaveable { mutableStateOf(init.cleanImageVerified) }
     var imageBusy by remember { mutableStateOf(false) }
@@ -113,7 +114,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         DraftInput(
             stemText = stem, correctAnswer = answer, childAnswer = childAnswer,
             errorType = ErrorType.valueOf(errorType), note = note, needsFigure = needsFigure, primaryNodeId = nodeId,
-            cleanImagePath = cleanPath, cleanImageVerified = cleanVerified,
+            cleanImagePath = cleanPath, cleanImageVerified = cleanVerified, originalImagePaths = originalPaths.toList(),
         ),
     )
 
@@ -154,9 +155,12 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             Text("录入错题", style = MaterialTheme.typography.titleLarge)
         }
         Text(
-            "题目和答案由家长输入。可单独导入干净题图，不调用 AI。",
+            "支持拍照、相册与手工录入；原始作答与学生干净图分开保存。当前不会自动调用AI。",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        EvidencePanel(container.originals, originalPaths, imageBusy || ui.confirming,
+            onBusy = { imageBusy = it }, onPaths = { originalPaths = ArrayList(it); push() })
 
         OutlinedTextField(
             value = stem, onValueChange = { stem = it; push() },

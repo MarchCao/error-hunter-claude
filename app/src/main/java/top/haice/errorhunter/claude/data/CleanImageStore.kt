@@ -3,9 +3,7 @@ package top.haice.errorhunter.claude.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.net.Uri
-import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -34,36 +32,13 @@ class CleanImageStore(private val context: Context) {
                     }
                 }
             } ?: error("无法读取所选图片")
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(raw.path, bounds)
-            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "图片格式无效" }
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 3072) sample *= 2
-            val decoded = BitmapFactory.decodeFile(raw.path, BitmapFactory.Options().apply { inSampleSize = sample })
-                ?: error("图片解码失败")
-            val orientation = runCatching { ExifInterface(raw).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
-            val matrix = Matrix().apply {
-                when (orientation) {
-                    2 -> setScale(-1f, 1f)
-                    3 -> setRotate(180f)
-                    4 -> setScale(1f, -1f)
-                    5 -> { setRotate(90f); postScale(-1f, 1f) }
-                    6 -> setRotate(90f)
-                    7 -> { setRotate(-90f); postScale(-1f, 1f) }
-                    8 -> setRotate(-90f)
-                }
-            }
-            val bitmap = if (matrix.isIdentity) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            val bitmap = ImageFiles.decodeUpright(raw, 3072)
             try {
-                FileOutputStream(normalized).use { out ->
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "题图保存失败" }
-                    out.fd.sync()
-                }
+                ImageFiles.png(bitmap, normalized)
             } finally {
-                if (bitmap !== decoded) bitmap.recycle()
-                decoded.recycle()
+                bitmap.recycle()
             }
-            val hash = sha256(normalized)
+            val hash = ImageFiles.sha256(normalized)
             val relative = "clean-images/$hash.png"
             val dest = File(context.filesDir, relative)
             synchronized(this@CleanImageStore) {
@@ -84,22 +59,9 @@ class CleanImageStore(private val context: Context) {
         val f = File(context.filesDir, path)
         if (!f.isFile || f.length() !in 1L..48L * 1024 * 1024) return null
         return runCatching {
-            val hash = sha256(f)
+            val hash = ImageFiles.sha256(f)
             f.takeIf { hash == it.nameWithoutExtension }
         }.getOrNull()
-    }
-
-    private fun sha256(file: File): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val b = ByteArray(8192)
-            while (true) {
-                val n = input.read(b)
-                if (n < 0) break
-                digest.update(b, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** Called before presenting the editor at app startup. Grace period avoids deleting a just-imported file. */

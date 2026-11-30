@@ -2,6 +2,7 @@ package top.haice.errorhunter.claude
 
 import android.content.Context
 import top.haice.errorhunter.claude.data.CleanImageStore
+import top.haice.errorhunter.claude.data.EvidenceStore
 import top.haice.errorhunter.claude.data.ErrorRepository
 import top.haice.errorhunter.claude.data.KnowledgeAssets
 import top.haice.errorhunter.claude.data.local.AppDatabase
@@ -15,6 +16,7 @@ class AppContainer(private val context: Context) {
     val clock: FamilyClock = SystemFamilyClock()
     val contextForPdf: Context get() = context.applicationContext
     val cleanImages: CleanImageStore by lazy { CleanImageStore(context) }
-    val repository: ErrorRepository by lazy { ErrorRepository(database, clock, cleanImages = cleanImages) }
+    val originals: EvidenceStore by lazy { EvidenceStore(context) }
+    val repository: ErrorRepository by lazy { ErrorRepository(database, clock, cleanImages = cleanImages, originals = originals) }
     val knowledgeTree: KnowledgeTree by lazy { KnowledgeAssets.loadMathGrade5(context) }
 }

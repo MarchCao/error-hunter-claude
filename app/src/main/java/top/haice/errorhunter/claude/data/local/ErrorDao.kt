@@ -102,6 +102,9 @@ interface ErrorDao {
     suspend fun confirmedCountAll(): Int
 
     // ---- attempt ----
+    @Query("SELECT originalImagePathsJson FROM question_attempt")
+    suspend fun originalImagePathLists(): List<String>
+
     @Upsert
     suspend fun upsertAttempt(a: QuestionAttemptEntity)
 
