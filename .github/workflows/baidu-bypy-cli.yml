@@ -1,0 +1,31 @@
+name: Baidu bypy CLI no-credential smoke
+on:
+  push:
+    branches: [qa/baidu-bypy-cli]
+    paths: ['.github/workflows/baidu-bypy-cli.yml','qa/baidu/**']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: houtianze/bypy
+          ref: d5a0a75d9d2a7df0041e4bf5ce5035e54f6ea6c3
+          path: upstream-bypy
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned upstream bypy
+        run: |
+          python -m pip install ./upstream-bypy
+          bypy --version
+      - name: Check CLI and fresh-account authorization entry
+        run: python qa/baidu/smoke.py
