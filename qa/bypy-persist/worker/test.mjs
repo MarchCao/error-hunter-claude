@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker,{Vault} from "./src.mjs";
+const env={VAULT_KEY:"a".repeat(64),VAULT_BEARER:"b".repeat(64)};
+let saved;const ctx={storage:{get:async()=>saved,put:async(_k,v)=>{saved=v}},blockConcurrencyWhile:async f=>f()};
+const vault=new Vault(ctx,env);env.VAULT={idFromName:x=>x,get:()=>vault};
+const req=(method="GET",data,auth=true,path="/v1/state")=>new Request("https://vault.example"+path,{method,headers:{...(auth?{Authorization:"Bearer "+env.VAULT_BEARER}:{}),"Content-Type":"application/json"},...(data?{body:JSON.stringify(data)}:{})});
+const call=(...args)=>worker.fetch(req(...args),env);
+const token={access_token:"SYNTHETIC_ACCESS",refresh_token:"SYNTHETIC_REFRESH"};
+test("auth, encryption, restore, rotate, revision conflict, cache protection",async()=>{
+  assert.equal((await call("GET",null,false)).status,401);
+  assert.equal((await call("GET",null,true,"/v1/state?x=1")).status,404);
+  assert.deepEqual(await (await call()).json(),{revision:0,token:null});
+  assert.equal((await call("PUT",{revision:0,token:{access_token:"bad"}})).status,400);
+  let res=await call("PUT",{revision:0,token});assert.equal(res.status,200);assert.deepEqual(await res.json(),{revision:1});
+  assert.ok(!JSON.stringify(saved).includes("SYNTHETIC"));assert.equal(saved.iv.length,12);
+  res=await call();assert.equal(res.headers.get("Cache-Control"),"no-store");assert.deepEqual(await res.json(),{revision:1,token});
+  const next={...token,refresh_token:"SYNTHETIC_NEW"};
+  assert.equal((await call("PUT",{revision:0,token:next})).status,409);
+  assert.equal((await call("PUT",{revision:1,token:next})).status,200);
+  assert.deepEqual(await (await call()).json(),{revision:2,token:next});
+  saved.cipher[0]^=1;assert.equal((await call()).status,503);
+});

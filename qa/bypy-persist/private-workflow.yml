@@ -1,0 +1,40 @@
+# Copy as .github/workflows/bypy-persist.yml in a PRIVATE repository.
+name: bypy credential persistence
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        required: true
+        options: [bootstrap, restore, refresh]
+permissions:
+  contents: read
+concurrency:
+  group: bypy-single-account
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: houtianze/bypy
+          ref: d5a0a75d9d2a7df0041e4bf5ce5035e54f6ea6c3
+          path: upstream-bypy
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install ./upstream-bypy
+      - name: Test private credential vault
+        env:
+          BYPY_VAULT_URL: ${{ vars.BYPY_VAULT_URL }}
+          BYPY_VAULT_BEARER: ${{ secrets.BYPY_VAULT_BEARER }}
+          BAIDU_AUTH_CODE: ${{ inputs.mode == 'bootstrap' && secrets.BAIDU_AUTH_CODE || '' }}
+          MODE: ${{ inputs.mode }}
+        run: python runner.py "$MODE"

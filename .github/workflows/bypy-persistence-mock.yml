@@ -1,0 +1,19 @@
+name: bypy persistence synthetic tests
+on:
+  push:
+    branches: [qa/bypy-persistence]
+permissions:
+  contents: read
+jobs:
+  mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test qa/bypy-persist/worker/test.mjs
+      - run: python3 -m py_compile qa/bypy-persist/runner.py
