@@ -1,0 +1,44 @@
+name: Quark official CLI no-credential smoke
+on:
+  push:
+    branches: [qa/quark-official-cli]
+    paths: ['.github/workflows/quark-official-cli.yml','qa/quark/**']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: quark-clouddrive/quarkclouddrive_offical
+          ref: 3f156ae28c2a0552cef54bf9e1037d11a4ec4983
+          path: upstream-quark
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install official CLI (isolated runner; no user credentials)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quark-smoke/home"
+          export HOME="$RUNNER_TEMP/quark-smoke/home"
+          cp -r upstream-quark/skills/quarkclouddrive "$RUNNER_TEMP/quark-smoke/skill"
+          cd "$RUNNER_TEMP/quark-smoke/skill"
+          bash install.sh
+          test -s scripts/quark-drive.cjs
+          node --version
+          node scripts/quark-drive.cjs --version
+          sha256sum scripts/quark-drive.cjs
+      - name: Verify actual CLI help and authorization guard
+        run: |
+          export HOME="$RUNNER_TEMP/quark-smoke/home"
+          python3 qa/quark/smoke.py "$RUNNER_TEMP/quark-smoke/skill/scripts/quark-drive.cjs"
+      - name: Clear temporary unauthenticated test files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/quark-smoke"
