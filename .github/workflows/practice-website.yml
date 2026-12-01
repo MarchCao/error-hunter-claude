@@ -17,6 +17,7 @@ jobs:
         run: |
           python3 website/practice/check_site.py
           node --check website/practice/public/release.js
+          node --check website/practice/public/resources/resources.js
       - name: Package deployable static site
         run: |
           cd website/practice/public

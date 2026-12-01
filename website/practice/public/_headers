@@ -8,3 +8,6 @@
   Cache-Control: no-store, max-age=0
 /download/*
   Cache-Control: public, max-age=3600
+
+/resources/catalog.json
+  Cache-Control: no-store, max-age=0

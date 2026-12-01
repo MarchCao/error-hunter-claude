@@ -24,3 +24,11 @@ assert "no-store" in (root/"_headers").read_text()
 assert (root/"404.html").exists()
 assert "link.hidden=false" in (root/"release.js").read_text()
 print("PASS: static links, closed release manifest, no APK/form, headers and 404")
+
+catalog=json.loads((root/"resources/catalog.json").read_text())
+assert catalog["schema_version"]==1 and catalog["sync"]["status"]=="awaiting_authorized_source"
+assert catalog["resources"]==[] and catalog["updated_at"] is None
+assert all(s["access"]=="official_portal" and s["url"].startswith("https://basic.smartedu.cn/") for s in catalog["sources"])
+assert not list(root.rglob("*.pdf")), "No textbook files may be published in this baseline"
+assert "/resources/" in (root/"index.html").read_text()
+print("PASS: resource center, official source links, empty authorized download catalog")
