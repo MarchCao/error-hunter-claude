@@ -1,4 +1,4 @@
-name: SmartEdu target edition and original PDF access probe
+name: SmartEdu upstream single-book smoke
 on:
   push:
     branches: [qa/smartedu-catalog-probe]
@@ -6,19 +6,37 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  upstream:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 9
+    env:
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Probe target metadata and original PDF header (no full book, no auth bypass)
-        run: python3 qa/smartedu/probe.py
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/checkout@v4
         with:
-          name: smartedu-catalog-probe
-          path: evidence/smartedu-probe.json
-          retention-days: 7
+          repository: DanielHuang-ning/smartedu-textbook
+          ref: 74d05f11acb4a149039ea7b7f98595dd95897d8d
+          path: upstream-smartedu
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install upstream requirements and PDF verification library
+        run: python -m pip install -r upstream-smartedu/requirements.txt pypdf
+      - name: Run original download.py CLI (list only, fresh catalog)
+        run: |
+          set -o pipefail
+          python qa/smartedu/run_upstream.py upstream-smartedu list | tee "$RUNNER_TEMP/list.log"
+          grep -q '匹配 1 本' "$RUNNER_TEMP/list.log"
+      - name: Run original download.py CLI (one personal-use book only)
+        run: timeout 360s python qa/smartedu/run_upstream.py upstream-smartedu download
+      - name: Remove downloaded textbook and cached pages
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/smartedu-one-book" "$HOME/.cache/smartedu"
+          find /tmp -maxdepth 1 -type d -name 'smartedu_*' -exec rm -rf {} +
