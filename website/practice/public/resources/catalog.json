@@ -9,13 +9,13 @@
   "sources": [
     {
       "id": "smartedu-textbooks",
-      "name": "国家中小学智慧教育平台 · 电子教材",
+      "name": "\u56fd\u5bb6\u4e2d\u5c0f\u5b66\u667a\u6167\u6559\u80b2\u5e73\u53f0 \u00b7 \u7535\u5b50\u6559\u6750",
       "url": "https://basic.smartedu.cn/tchMaterial",
       "access": "official_portal"
     },
     {
       "id": "smartedu-home",
-      "name": "国家中小学智慧教育平台 · 课程教学及课件",
+      "name": "\u56fd\u5bb6\u4e2d\u5c0f\u5b66\u667a\u6167\u6559\u80b2\u5e73\u53f0 \u00b7 \u8bfe\u7a0b\u6559\u5b66\u53ca\u8bfe\u4ef6",
       "url": "https://basic.smartedu.cn/",
       "access": "official_portal"
     }

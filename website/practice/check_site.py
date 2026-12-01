@@ -30,7 +30,12 @@ assert (root/"404.html").exists()
 assert "link.hidden=false" in (root/"release.js").read_text()
 print("PASS: static links, closed stable manifest, exact test APK, no form, headers and 404")
 
-catalog=json.loads((root/"resources/catalog.json").read_text())
+catalog_bytes=(root/"resources/catalog.json").read_bytes()
+assert catalog_bytes.isascii(), "Catalog JSON must be ASCII-safe for legacy browser previews"
+catalog=json.loads(catalog_bytes.decode("ascii"))
+assert [s["name"] for s in catalog["sources"]]==["国家中小学智慧教育平台 · 电子教材","国家中小学智慧教育平台 · 课程教学及课件"]
+assert "/resources/catalog.json\n  Content-Type: application/json; charset=utf-8" in (root/"_headers").read_text()
+assert "/update/version.json\n  Content-Type: application/json; charset=utf-8" in (root/"_headers").read_text()
 assert catalog["schema_version"]==1 and catalog["sync"]["status"]=="awaiting_authorized_source"
 assert catalog["resources"]==[] and catalog["updated_at"] is None
 assert all(s["access"]=="official_portal" and s["url"].startswith("https://basic.smartedu.cn/") for s in catalog["sources"])
