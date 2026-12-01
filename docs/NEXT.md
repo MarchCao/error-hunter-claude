@@ -54,3 +54,5 @@
 - 北京千问真实V2复验：除法通过；乘法正确但tip超30字拒绝；梯形正确但needs_clean_image错误为false；目录页码正确且章节序号忠实保留。真实日志 46435062405、46540535314。
 - V3：仅长可选短提示字段置null并附警告，保留答案/步骤/证据；非法类型和HTML仍拒绝。代理与Android本地准入双重识别显式图表引用，防止误标false绕过干净题图门槛。新回归待CI；旧APK仅合成测试候选，不作为最终版。
 - 个人版真实手机AI仍需可访问的代理运行环境；GitHub Secrets仅CI使用，不是常驻代理。不启动多用户改造。
+
+- 个人实机交付补充 Windows USB 测试代理启动脚本与无密钥打包，CI Windows 本地 health smoke（不调用千问），默认仅 localhost + adb reverse。常驻HTTPS仍需独立部署，GitHub Secrets不能读取到本机。
