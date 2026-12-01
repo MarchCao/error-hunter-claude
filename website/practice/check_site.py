@@ -1,11 +1,12 @@
 from pathlib import Path
 from html.parser import HTMLParser
 import json
+import hashlib
 import re
 
 root=Path(__file__).parent/"public"
 manifest=json.loads((root/"update/version.json").read_text())
-assert manifest=={"schema_version":1,"channel":"family-beta","available":False,"latest":None}, "Unreleased baseline must not publish an APK"
+assert manifest=={"schema_version":1,"channel":"family-beta","available":False,"latest":None}, "Stable channel must remain closed"
 class Links(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs=dict(attrs)
@@ -19,11 +20,15 @@ for p in root.rglob("*.html"):
     Links().feed(p.read_text())
     assert "haice.top" not in p.read_text()
     assert "<form" not in p.read_text()
-assert not list(root.rglob("*.apk"))
+apks=list(root.rglob("*.apk"))
+assert len(apks)==1 and apks[0].relative_to(root).as_posix()=="test-download/error-hunter-claude-v0.2.0-c1-3cd534b4-debug.apk"
+assert apks[0].stat().st_size==12276606
+assert hashlib.sha256(apks[0].read_bytes()).hexdigest()=="246c13f9d04ed4f6bf90c6a6ed2a5615bbacbdf7a7e2071d6253139759b04104"
+assert "公开测试密钥签名" in (root/"index.html").read_text()
 assert "no-store" in (root/"_headers").read_text()
 assert (root/"404.html").exists()
 assert "link.hidden=false" in (root/"release.js").read_text()
-print("PASS: static links, closed release manifest, no APK/form, headers and 404")
+print("PASS: static links, closed stable manifest, exact test APK, no form, headers and 404")
 
 catalog=json.loads((root/"resources/catalog.json").read_text())
 assert catalog["schema_version"]==1 and catalog["sync"]["status"]=="awaiting_authorized_source"
