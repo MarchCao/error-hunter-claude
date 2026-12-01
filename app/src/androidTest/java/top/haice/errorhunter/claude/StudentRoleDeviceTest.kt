@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.espresso.Espresso.closeSoftKeyboard
+import top.haice.errorhunter.claude.ClosedLoopUiFlow.waitEnabled
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -45,7 +47,11 @@ class StudentRoleDeviceTest {
             compose.waitForTag("student_stem")
             compose.onAllNodesWithText("ANSWER_SENTINEL",substring=true).assertCountEquals(0)
             compose.onNodeWithTag("student_response").performScrollTo().performTextInput("my answer")
-            compose.onNodeWithTag("student_submit").performScrollTo().performClick()
+            // The small API34 emulator has an IME covering the lower action area.
+            // Dismiss it as a user would, then require an enabled, visible real touch target.
+            closeSoftKeyboard()
+            compose.waitEnabled("student_submit")
+            compose.onNodeWithTag("student_submit").performScrollTo().assertIsDisplayed().performClick()
             compose.waitForTag("student_answer")
             compose.onNodeWithTag("student_answer").assertTextContains("ANSWER_SENTINEL",substring=true)
             compose.onAllNodesWithText("PRIVATE_CARD",substring=true).assertCountEquals(0)
@@ -54,7 +60,9 @@ class StudentRoleDeviceTest {
             compose.onNodeWithTag("student_parent").performScrollTo().performClick()
             compose.waitForTag("parent_unlock_pin")
             compose.onNodeWithTag("parent_unlock_pin").performTextInput(pin)
-            compose.onNodeWithTag("parent_unlock_confirm").performClick()
+            closeSoftKeyboard()
+            compose.waitEnabled("parent_unlock_confirm")
+            compose.onNodeWithTag("parent_unlock_confirm").assertIsDisplayed().performClick()
             compose.waitForTag("home_greeting",30_000)
             compose.onNodeWithTag("home_student").performScrollTo().performClick()
             compose.waitForTag("student_parent")

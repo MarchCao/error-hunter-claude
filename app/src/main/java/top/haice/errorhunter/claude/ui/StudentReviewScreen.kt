@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -20,6 +21,7 @@ import top.haice.errorhunter.claude.domain.*
 fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Unit) {
     val repo=container.practice
     val scope=rememberCoroutineScope()
+    val focus=LocalFocusManager.current
     var kind by remember {mutableStateOf(PracticeKind.SCHEDULED)}
     var queue by remember {mutableStateOf<StudentQueue?>(null)}
     var active by remember {mutableStateOf<StudentPractice?>(null)}
@@ -78,7 +80,10 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
                     enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("student_response"))
                 if(current.hintUsed)Text("提示：先读清题意，找已知量与要求，检查单位，再列式。")
                 TextButton(enabled=!busy&&!current.hintUsed,onClick={run{active=repo.hint(child.id,current.id)}}){Text("看提示")}
-                Button(enabled=!busy&&input.isNotBlank(),onClick={run{active=repo.submit(child.id,current.id,input)}},
+                Button(enabled=!busy&&input.isNotBlank(),onClick={
+                    focus.clearFocus()
+                    run{active=repo.submit(child.id,current.id,input)}
+                },
                     modifier=Modifier.fillMaxWidth().testTag("student_submit")){Text("提交作答")}
                 TextButton(enabled=!busy,onClick={run{
                     repo.finish(child.id,current.id,ReviewResult.DONT_KNOW);reviewedNode=repo.completedTextbookNode(child.id,current.id);active=null;refresh++;message="已记录不会做，请家长讲解"
