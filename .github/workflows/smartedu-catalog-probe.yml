@@ -9,7 +9,7 @@ jobs:
   upstream:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 20
     env:
       PYTHONUNBUFFERED: '1'
       PYTHONDONTWRITEBYTECODE: '1'
@@ -34,7 +34,7 @@ jobs:
           python qa/smartedu/run_upstream.py upstream-smartedu list | tee "$RUNNER_TEMP/list.log"
           grep -q '匹配 1 本' "$RUNNER_TEMP/list.log"
       - name: Run original download.py CLI (one personal-use book only)
-        run: timeout 360s python qa/smartedu/run_upstream.py upstream-smartedu download
+        run: timeout 900s python qa/smartedu/run_upstream.py upstream-smartedu download
       - name: Remove downloaded textbook and cached pages
         if: always()
         run: |
