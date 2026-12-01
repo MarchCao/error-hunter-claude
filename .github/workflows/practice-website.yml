@@ -1,0 +1,28 @@
+name: Practice website
+on:
+  push:
+    branches: [website/practice]
+    paths: ['website/practice/**','.github/workflows/practice-website.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate static site
+        run: |
+          python3 website/practice/check_site.py
+          node --check website/practice/public/release.js
+      - name: Package deployable static site
+        run: |
+          cd website/practice/public
+          zip -r ../../../practice-site.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: practice-site
+          path: practice-site.zip
+          if-no-files-found: error
