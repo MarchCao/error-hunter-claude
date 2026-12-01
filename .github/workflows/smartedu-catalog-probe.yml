@@ -1,0 +1,24 @@
+name: SmartEdu public catalog probe
+on:
+  push:
+    branches: [qa/smartedu-catalog-probe]
+    paths: ['.github/workflows/smartedu-catalog-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Probe public catalog only (no PDF, no auth bypass)
+        run: python3 qa/smartedu/probe.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smartedu-catalog-probe
+          path: evidence/smartedu-probe.json
+          retention-days: 7
