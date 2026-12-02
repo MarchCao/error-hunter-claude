@@ -48,6 +48,18 @@ class TextbookDeviceTest {
             imported=b.id
             assertEquals(3,b.pageCount);assertTrue(books.present(b))
             assertTrue(books.mappings(b.id).isEmpty());assertTrue(books.chapters(b.id).isEmpty())
+            val catalog=CatalogResult(listOf(
+                CatalogSuggestion("合成目录一",1,0.9,listOf("M_DEC_DIV_02"),emptyList()),
+                CatalogSuggestion("合成目录二",2,0.9,emptyList(),emptyList())
+            ),emptyList())
+            assertTrue(runCatching{books.acceptCatalog(b.id,catalog,2,2)}.isFailure)
+            assertTrue(books.chapters(b.id).isEmpty())
+            assertEquals(2 to 1,books.acceptCatalog(b.id,catalog,0,2))
+            assertEquals(listOf(0,1),books.chapters(b.id).map{it.startIndex})
+            assertEquals("ai_catalog_chapter",books.mappings(b.id).single().source)
+            assertTrue(runCatching{books.acceptCatalog(b.id,catalog,0,2)}.isFailure)
+            books.mappings(b.id).forEach{books.removeMapping(b.id,it.id)}
+            books.chapters(b.id).forEach{books.removeChapter(b.id,it.id)}
             val again=books.prepare(Uri.fromFile(file))
             assertEquals(b.id,books.accept(again,child.id,1,"另一文件名","","",false).id)
             books.saveChapter(b.id,null,"合成单元","unit",0,2)
