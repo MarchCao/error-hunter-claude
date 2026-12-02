@@ -42,7 +42,7 @@ class AiDeviceTest {
             val repo = ErrorRepository(db, SystemFamilyClock(), originals = store)
             repo.seedKnowledge(KnowledgeAssets.loadMathGrade5(context))
             val child = repo.createChildIfAbsent("合成", 1)
-            val form = DraftInput(stemText = "家长原题", originalImagePaths = listOf(path))
+            val form = DraftInput(originalImagePaths = listOf(path))
             val draft = repo.saveDraft(child.id, null, form) as DraftSaveResult.Saved
             val other = repo.saveDraft(child.id, null, form.copy(stemText = "另一道题")) as DraftSaveResult.Saved
             val first = repo.beginAnalysis(child.id, draft.questionId, listOf(path), nodes)
@@ -59,6 +59,15 @@ class AiDeviceTest {
             assertEquals("real", updated.analysis!!.source)
             assertEquals(QuestionStatus.NEED_CONFIRM, updated.status)
             assertEquals("另一道题", repo.loadDraft(other.questionId)!!.input.stemText)
+            val manual = form.copy(stemText = "另一道题", correctAnswer = "42", childAnswer = "41",
+                primaryNodeId = "M_DEC_DIV_02", note = "家长记录")
+            repo.saveDraft(child.id, other.questionId, manual)
+            val conflictTicket = repo.beginAnalysis(child.id, other.questionId, listOf(path), nodes)
+            val conflict = repo.completeAnalysis(conflictTicket, response(conflictTicket.requestId))
+            assertEquals(manual, conflict.input)
+            assertEquals("9", conflict.analysis!!.analysis.correctAnswer)
+            assertEquals("[]", db.errorDao().question(other.questionId)!!.solutionStepsJson)
+            assertEquals("SUCCESS", db.errorDao().analysis(conflictTicket.requestId)!!.status)
             assertEquals("SUCCESS", db.errorDao().analysis(second.requestId)!!.status)
             assertEquals(0, db.errorDao().confirmedCountAll())
             assertTrue(runCatching { repo.completeAnalysis(second, response(second.requestId)) }.isFailure)
@@ -93,6 +102,29 @@ class AiDeviceTest {
             assertFalse(prefs.all.toString().contains(secret))
             assertFalse(store.load().toString().contains(secret))
         } finally { store.clear() }
+    }
+
+    @Test
+    fun familyActivationChecksDeviceIdentityAndNeverSendsPersonalData()=runBlocking{
+        val server=MockWebServer()
+        server.start()
+        try{
+            val settings=ProxySettings(server.url("/").toString().replace("localhost","127.0.0.1"),"a".repeat(64))
+            val id=FamilyActivationClient.fingerprint(settings.token)
+            val client=FamilyActivationClient()
+            server.enqueue(MockResponse().setBody("""{"status":"pending","device_id":"$id"}"""))
+            assertEquals("pending",client.requestAccess(settings).status)
+            val req=server.takeRequest()
+            assertEquals("/v1/device/request",req.path)
+            assertEquals("Bearer "+settings.token,req.getHeader("Authorization"))
+            assertEquals("{}",req.body.readUtf8())
+            server.enqueue(MockResponse().setBody("""{"status":"active","device_id":"wrong"}"""))
+            assertTrue(runCatching{client.requestAccess(settings)}.isFailure)
+            server.enqueue(MockResponse().setBody("""{"status":"active","device_id":"$id"}"""))
+            assertEquals("active",client.requestAccess(settings).status)
+            server.enqueue(MockResponse().setResponseCode(503))
+            assertTrue(runCatching{client.requestAccess(settings)}.isFailure)
+        }finally{server.shutdown()}
     }
 
     @Test
@@ -160,6 +192,74 @@ class AiDeviceTest {
             assertEquals(4, db.openHelper.readableDatabase.version)
         } finally { db.close(); context.deleteDatabase(name) }
     }
+    @Test
+    fun historicalSchemasMigrateStepByStepWithoutLosingFamilyRows() {
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        @Suppress("DEPRECATION")
+        val helper = androidx.room.testing.MigrationTestHelper(
+            instrumentation, AppDatabase::class.java.canonicalName!!,
+            androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+        )
+        val name = "migration-steps-${UUID.randomUUID()}.db"
+        fun checkCount(sql: androidx.sqlite.db.SupportSQLiteDatabase, table: String, expected: Int) {
+            sql.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(table, expected, cursor.getInt(0))
+            }
+        }
+        fun checkFamily(sql: androidx.sqlite.db.SupportSQLiteDatabase) {
+            checkCount(sql, "child", 1)
+            checkCount(sql, "knowledge_node", 1)
+            checkCount(sql, "question", 1)
+            checkCount(sql, "question_attempt", 1)
+            sql.query("SELECT stemText, correctAnswer, primaryNodeId FROM question WHERE id='old-q'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("合成旧题", it.getString(0))
+                assertEquals("9", it.getString(1))
+                assertEquals("old-node", it.getString(2))
+            }
+            sql.query("SELECT originalAnswer FROM question_attempt WHERE id='old-attempt'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("8", it.getString(0))
+            }
+            sql.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+        }
+        try {
+            helper.createDatabase(name, 1).use { sql ->
+                sql.execSQL("INSERT INTO child VALUES ('old-child','合成旧档',5,'sujiao',1,0,1)")
+                sql.execSQL("INSERT INTO knowledge_node (id,subjectId,grade,curriculumId,term,name,orderNo,isLeaf,treeVersion,active,verified,origin) VALUES ('old-node','math',5,'sujiao',1,'合成节点',1,1,'old-tree',1,1,'MANUAL')")
+                sql.execSQL("INSERT INTO question (id,childId,subjectId,grade,curriculumId,primaryNodeId,stemText,answerType,correctAnswer,solutionStepsJson,needsCleanImage,cleanImageVerified,status,source,createdAt,updatedAt,revision) VALUES ('old-q','old-child','math',5,'sujiao','old-node','合成旧题','NUMERIC','9','[]',0,0,'DRAFT','MANUAL',1,1,0)")
+                sql.execSQL("INSERT INTO question_attempt (id,questionId,originalImagePathsJson,imageHashesJson,originalAnswer,capturedAt) VALUES ('old-attempt','old-q','[]','[]','8',1)")
+                checkFamily(sql)
+            }
+            helper.runMigrationsAndValidate(name, 2, true, AppDatabase.MIGRATION_1_2).use { sql ->
+                checkFamily(sql)
+                sql.execSQL("INSERT INTO analysis_record VALUES ('old-analysis','old-q',0,'FAILED',NULL,1)")
+                checkCount(sql, "analysis_record", 1)
+            }
+            helper.runMigrationsAndValidate(name, 3, true, AppDatabase.MIGRATION_2_3).use { sql ->
+                checkFamily(sql)
+                checkCount(sql, "analysis_record", 1)
+                sql.execSQL("INSERT INTO practice_session (id,questionId,kind,day,stateRevision,questionRevision,hintUsed,answerRevealed,submitted,responseText,finished) VALUES ('old-practice','old-q','FREE','2026-01-01',0,0,0,0,1,'9',1)")
+                sql.execSQL("INSERT INTO print_batch (id,childId,batchNo,createdAt,filterJson,status) VALUES ('old-batch','old-child','0001',1,'{}','READY')")
+                sql.execSQL("INSERT INTO print_batch_item (id,batchId,questionId,questionRevision,stateRevisionAtExport,orderNo,questionSnapshotJson) VALUES ('old-item','old-batch','old-q',0,0,1,'{}')")
+                checkCount(sql, "practice_session", 1)
+                checkCount(sql, "print_batch_item", 1)
+            }
+            helper.runMigrationsAndValidate(name, 4, true, AppDatabase.MIGRATION_3_4).use { sql ->
+                checkFamily(sql)
+                checkCount(sql, "analysis_record", 1)
+                checkCount(sql, "practice_session", 1)
+                checkCount(sql, "print_batch", 1)
+                checkCount(sql, "print_batch_item", 1)
+                checkCount(sql, "textbook", 0)
+                sql.query("SELECT responseText FROM practice_session WHERE id='old-practice'").use {
+                    assertTrue(it.moveToFirst()); assertEquals("9", it.getString(0))
+                }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test
     fun catalogRejectsWrongIdentityUnknownNodesAndInvalidPageWithoutWritingDirectory()=runBlocking{
         val server=MockWebServer()

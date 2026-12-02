@@ -143,6 +143,42 @@ class TextbookRepository(private val context:Context,private val db:AppDatabase,
             if(chapter!=null&&b.firstBodyIndex!=null)start-b.firstBodyIndex+1 else null,
             if(chapter!=null&&b.firstBodyIndex!=null)end-b.firstBodyIndex+1 else null,"manual",true)))
     }
+    /**
+     * Batch import a verified printed-page alignment and the visible catalog.
+     * Only chapter-wide links are inferred here, never precise subtopic page numbers.
+     * Existing user data is not replaced. Unverified or out-of-term nodes are skipped.
+     */
+    suspend fun acceptCatalog(id:String,result:CatalogResult,firstBodyIndex:Int,lastBodyIndex:Int):Pair<Int,Int> = db.withTransaction{
+        val book=dao.book(id)?:error("教材不存在")
+        require(book.seedRevision==0 && present(book)){"已知教材或未导入教材不可批量修改"}
+        require(dao.chapters(id).isEmpty() && dao.mappings(id).isEmpty()){"已有目录或映射，不能自动覆盖"}
+        require(firstBodyIndex in 0 until book.pageCount && lastBodyIndex in firstBodyIndex until book.pageCount){"正文范围超出PDF"}
+        require(result.unknown.isEmpty()){"目录存在未识别项目，请补充目录页后再识别"}
+        val entries=result.chapters
+        require(entries.isNotEmpty() && entries.size<=60)
+        val starts=entries.map{firstBodyIndex+(it.printedPage?:error("目录存在未知页码"))-1}
+        require(starts.all{it in firstBodyIndex..lastBodyIndex} && starts.zipWithNext().all{(a,b)->a<b}){"目录页码不连续递增或超出正文范围"}
+        val chapters=mutableListOf<TextbookChapterEntity>()
+        val mappings=mutableListOf<TextbookMappingEntity>()
+        fun nodes(item:CatalogSuggestion):List<String> = item.nodes+item.sections.flatMap{nodes(it)}
+        entries.forEachIndexed{i,item->
+            val start=starts[i]
+            val end=if(i+1<starts.size)starts[i+1]-1 else lastBodyIndex
+            val code="AI-${i+1}"
+            val type=if(item.name.contains("复习"))"review" else "unit"
+            chapters.add(TextbookChapterEntity("$id:$code",id,code,type,item.name,i,start-firstBodyIndex+1,end-firstBodyIndex+1,start,end))
+            for(nodeId in nodes(item).distinct()){
+                val node=db.errorDao().node(nodeId)?:continue
+                if(!node.active||!node.isLeaf||!node.verified||node.term !in setOf(0,book.term))continue
+                mappings.add(TextbookMappingEntity("$id:$nodeId:$start:$end",id,nodeId,code,start,end,
+                    start-firstBodyIndex+1,end-firstBodyIndex+1,"ai_catalog_chapter",true))
+            }
+        }
+        dao.insertChapters(chapters)
+        dao.insertMappings(mappings)
+        check(dao.updateBook(book.copy(firstBodyIndex=firstBodyIndex))==1)
+        chapters.size to mappings.size
+    }
     /** Manual directory entries only become visible after explicit parent confirmation. */
     suspend fun saveChapter(id:String,existingId:String?,title:String,type:String,start:Int,end:Int)=db.withTransaction{
         val b=dao.book(id)?:error("教材不存在")

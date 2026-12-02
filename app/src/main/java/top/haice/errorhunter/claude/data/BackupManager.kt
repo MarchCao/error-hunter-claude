@@ -20,7 +20,8 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 class RestorePreview internal constructor(internal val dir:File,internal val snapshot:JSONObject,
-    internal val files:Set<String>,val children:Int,val questions:Int,val books:Int,val missingBooks:Int){
+    internal val files:Set<String>,val children:Int,val questions:Int,val books:Int,val missingBooks:Int,
+    val backupTime:Long?,val currentQuestions:Int){
     fun discard(){dir.deleteRecursively()}
 }
 
@@ -90,6 +91,69 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
         while(true){val n=input.read(buf);if(n<0)break;total+=n;require(total<=maximum){"归档或文件超过限制"};out.write(buf,0,n)}
         return total
     }
+    private val safetyFile=File(context.filesDir,"restore-safety/latest.ehbak")
+    fun safetyBackupUri():Uri?=safetyFile.takeIf{it.isFile}?.let{Uri.fromFile(it)}
+
+    /** Caller holds a Room transaction so the rows and referenced resources agree. */
+    private fun writeArchive(snapshot:JSONObject,zip:File,includeBooks:Boolean){
+        validateRows(snapshot)
+        val data=snapshot.toString().toByteArray(Charsets.UTF_8)
+        require(data.size<=24*1024*1024){"数据库快照超过24MB"}
+        val images=requiredImages(snapshot)
+        val books=if(includeBooks)bookFiles(snapshot).filter{File(context.filesDir,it).isFile}.toSet()else emptySet()
+        val paths=(images+books).sorted();require(paths.size<=4000)
+        val manifest=JSONObject().put("format",1).put("databaseVersion",4).put("treeVersion",treeVersion).put("createdAtEpochMillis",System.currentTimeMillis())
+        val entries=JSONObject();var total=data.size.toLong()
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(zip))).use{out->
+            fun entry(name:String,bytes:ByteArray){
+                out.putNextEntry(ZipEntry(name));out.write(bytes);out.closeEntry()
+            }
+            entry("snapshot.json",data)
+            entries.put("snapshot.json",hash(data))
+            for(path in paths){
+                val f=File(context.filesDir,path)
+                require(f.isFile&&ImageFiles.sha256(f)==fileHash(path)){"备份引用文件缺失或损坏：$path"}
+                require(f.length()<=limit-total){"备份资源超过256MB"}
+            require(f.length()<=(if(bookPattern.matches(path))100L*1024*1024 else 48L*1024*1024)){"备份单个资源超过限制"}
+                out.putNextEntry(ZipEntry(path))
+                total+=f.inputStream().use{copyBounded(it,out,limit-total)}
+                out.closeEntry();entries.put(path,fileHash(path))
+            }
+            val manifestBytes=manifest.put("files",entries).toString().toByteArray(Charsets.UTF_8)
+        require(manifestBytes.size<=1024*1024&&total+manifestBytes.size<=limit){"备份清单或资源超过限制"}
+        entry("manifest.json",manifestBytes)
+        }
+    }
+
+    /** Authenticate and read every record back before replacing the previous safety file. */
+    private fun createSafetyBackup(sql:SupportSQLiteDatabase,password:CharArray,work:File){
+        val snapshot=capture(sql)
+        if(rows(snapshot,"child").isEmpty())return
+        val zip=File(work,"safety-plain.zip")
+        writeArchive(snapshot,zip,true)
+        val parent=checkNotNull(safetyFile.parentFile)
+        check(parent.isDirectory||parent.mkdirs()){"无法建立本机保底目录"}
+        val encrypted=File.createTempFile("safety-",".tmp",parent)
+        try{
+            zip.inputStream().use{input->FileOutputStream(encrypted).use{out->
+                BackupCipher.encrypt(input,out,password);out.fd.sync()
+            }}
+            val digest=java.security.MessageDigest.getInstance("SHA-256")
+            val sink=object:OutputStream(){
+                override fun write(b:Int){}
+                override fun write(b:ByteArray,off:Int,len:Int){}
+            }
+            encrypted.inputStream().use{input->
+                java.security.DigestOutputStream(sink,digest).use{out->BackupCipher.decrypt(input,out,password)}
+            }
+            require(digest.digest().joinToString(""){"%02x".format(it)}==ImageFiles.sha256(zip)){"保底备份回读校验失败"}
+            // Atomic same-directory replacement only after authentication succeeds.
+            android.system.Os.rename(encrypted.absolutePath,safetyFile.absolutePath)
+            val directoryFd=android.system.Os.open(parent.absolutePath,android.system.OsConstants.O_RDONLY,0)
+            try{android.system.Os.fsync(directoryFd)}finally{android.system.Os.close(directoryFd)}
+        }finally{encrypted.delete();zip.delete()}
+    }
+
     /** Logical transaction captures all rows and copies referenced immutable resources in that same snapshot. */
     suspend fun export(uri:Uri,password:CharArray,includeBooks:Boolean)=withContext(Dispatchers.IO){
         val work=temporary()
@@ -97,36 +161,29 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
             val zip=File(work,"plain.zip")
             db.withTransaction{
                 val snapshot=capture(db.openHelper.writableDatabase)
-                validateRows(snapshot)
-                val data=snapshot.toString().toByteArray(Charsets.UTF_8)
-                require(data.size<=24*1024*1024){"数据库快照超过24MB"}
-                val images=requiredImages(snapshot)
-                val books=if(includeBooks)bookFiles(snapshot).filter{File(context.filesDir,it).isFile}.toSet()else emptySet()
-                val paths=(images+books).sorted();require(paths.size<=4000)
-                val manifest=JSONObject().put("format",1).put("databaseVersion",4).put("treeVersion",treeVersion)
-                val entries=JSONObject();var total=data.size.toLong()
-                ZipOutputStream(BufferedOutputStream(FileOutputStream(zip))).use{out->
-                    fun entry(name:String,bytes:ByteArray){
-                        out.putNextEntry(ZipEntry(name));out.write(bytes);out.closeEntry()
-                    }
-                    entry("snapshot.json",data)
-                    entries.put("snapshot.json",hash(data))
-                    for(path in paths){
-                        val f=File(context.filesDir,path)
-                        require(f.isFile&&ImageFiles.sha256(f)==fileHash(path)){"备份引用文件缺失或损坏：$path"}
-                        require(f.length()<=limit-total){"备份资源超过256MB"}
-                        out.putNextEntry(ZipEntry(path))
-                        total+=f.inputStream().use{copyBounded(it,out,limit-total)}
-                        out.closeEntry();entries.put(path,fileHash(path))
-                    }
-                    entry("manifest.json",manifest.put("files",entries).toString().toByteArray(Charsets.UTF_8))
-                }
+                writeArchive(snapshot,zip,includeBooks)
             }
             // Encrypt to private temporary file before opening external SAF destination.
             val encrypted=File(work,"encrypted.ehbak")
             zip.inputStream().use{input->FileOutputStream(encrypted).use{out->BackupCipher.encrypt(input,out,password);out.fd.sync()}}
             zip.delete()
             context.contentResolver.openOutputStream(uri,"wt")?.use{out->encrypted.inputStream().use{it.copyTo(out)}}?:error("无法写入备份位置")
+            // SAF providers can report a successful write even if the destination is incomplete.
+            // Compare every encrypted byte by length and digest, without exposing plaintext.
+            val expectedLength=encrypted.length()
+            val digest=java.security.MessageDigest.getInstance("SHA-256")
+            var total=0L
+            context.contentResolver.openInputStream(uri)?.use{input->
+                val buf=ByteArray(65536)
+                while(true){
+                    val n=input.read(buf)
+                    if(n<0)break
+                    total+=n
+                    require(total<=expectedLength){"备份文件回读长度异常"}
+                    digest.update(buf,0,n)
+                }
+            }?:error("无法回读备份文件")
+            require(total==expectedLength&&digest.digest().joinToString(""){"%02x".format(it)}==ImageFiles.sha256(encrypted)){"备份文件回读校验失败"}
         }finally{work.deleteRecursively();password.fill('\u0000')}
     }
     private fun hash(bytes:ByteArray)=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)}
@@ -174,7 +231,11 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
             val validation=AppDatabase.open(context,validationName)
             try{validation.withTransaction{replaceRows(validation.openHelper.writableDatabase,s)}}
             finally{validation.close();context.deleteDatabase(validationName)}
-            RestorePreview(work,s,assets,rows(s,"child").size,rows(s,"question").size,books.size,(books-assets).size)
+            val currentQuestions=db.withTransaction{
+                db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM question").use{c->check(c.moveToFirst());c.getInt(0)}
+            }
+            RestorePreview(work,s,assets,rows(s,"child").size,rows(s,"question").size,books.size,(books-assets).size,
+                manifest.optLong("createdAtEpochMillis",0L).takeIf{it>0L},currentQuestions)
         }catch(t:Throwable){work.deleteRecursively();throw t}finally{password.fill('\u0000')}
     }
     private fun validateRows(s:JSONObject){
@@ -243,13 +304,19 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
     /** New content-addressed files are published first; existing referenced files are never overwritten.
      * All row replacement is atomic. On failure the old database and its files remain untouched.
      */
-    suspend fun restore(plan:RestorePreview)=withContext(Dispatchers.IO+NonCancellable){
-        require(plan.dir.parentFile==dir&&plan.dir.isDirectory){"恢复预览已失效"}
+    suspend fun restore(plan:RestorePreview,safetyPassword:CharArray)=withContext(Dispatchers.IO+NonCancellable){
         val newly=mutableListOf<File>()
+        var work:File?=null
         try{
+            require(plan.dir.parentFile==dir&&plan.dir.isDirectory){"恢复预览已失效"}
+            require(safetyPassword.size in 8..128){"保底密码须为8～128字符"}
+            val safetyWork=temporary()
+            work=safetyWork
             db.withTransaction{
                 val sql=db.openHelper.writableDatabase
                 validateRows(plan.snapshot)
+                // Snapshot and replacement share the same transaction: no intervening writes.
+                createSafetyBackup(sql,safetyPassword,safetyWork)
                 for(path in plan.files){
                     require(validPath(path))
                     val source=File(plan.dir,"payload/$path")
@@ -266,6 +333,7 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
                 replaceRows(sql,plan.snapshot)
             }
         }catch(t:Throwable){newly.forEach{it.delete()};throw t}
+        finally{work?.deleteRecursively();safetyPassword.fill('\u0000')}
         plan.discard()
     }
 }

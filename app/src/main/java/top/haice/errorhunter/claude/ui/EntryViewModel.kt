@@ -201,7 +201,7 @@ class EntryViewModel(
                     val blockers = repo.confirmBlockers(snap.questionId)
                     _ui.update { it.copy(loadedForm = snap.input, formEpoch = it.formEpoch + 1,
                         status = snap.status, blockers = blockers, analysis = snap.analysis,
-                        saveState = SaveState.Saved, message = "AI建议已填入草稿，请核对题干、答案、错点和知识点后再入库") }
+                        saveState = SaveState.Saved, message = "AI建议已返回；保留原有填写，冲突时仅展示建议。请核对后再入库") }
                 }
             } catch (e: CancellationException) {
                 withContext(NonCancellable) {

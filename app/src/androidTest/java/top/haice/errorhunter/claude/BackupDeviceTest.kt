@@ -61,6 +61,9 @@ class BackupDeviceTest{
             val targetRepo=ErrorRepository(target,clock,cleanImages=images,originals=originals)
             targetRepo.seedKnowledge(tree)
             val old=targetRepo.createChildIfAbsent("原档案",1)
+            val oldDraft=targetRepo.saveDraft(old.id,null,DraftInput(stemText="恢复前新增题",correctAnswer="8",
+                primaryNodeId="M_DEC_DIV_02")) as DraftSaveResult.Saved
+            assertTrue(targetRepo.confirm(oldDraft.questionId) is ConfirmResult.Confirmed)
             val restore=BackupManager(context,target,tree.version)
             assertTrue(runCatching{restore.inspect(Uri.fromFile(file),"incorrect-pass".toCharArray())}.isFailure)
             assertEquals(old.id,target.errorDao().firstChild()!!.id)
@@ -68,8 +71,12 @@ class BackupDeviceTest{
             assertTrue(File(context.filesDir,p).delete());assertTrue(File(context.filesDir,c).delete())
             val plan=restore.inspect(Uri.fromFile(file),password.toCharArray())
             assertEquals(1,plan.children);assertEquals(1,plan.questions);assertEquals(1,plan.books);assertEquals(1,plan.missingBooks)
+            assertNotNull(plan.backupTime);assertEquals(1,plan.currentQuestions)
             assertEquals(old.id,target.errorDao().firstChild()!!.id)
-            restore.restore(plan)
+            assertTrue(runCatching{restore.restore(plan,"short".toCharArray())}.isFailure)
+            assertNotNull(target.errorDao().question(oldDraft.questionId))
+            restore.restore(plan,password.toCharArray())
+            assertNotNull(restore.safetyBackupUri())
             assertEquals(child.id,target.errorDao().firstChild()!!.id)
             assertEquals("CONFIRMED",target.errorDao().question(draft.questionId)!!.status)
             assertEquals(2,target.errorDao().historyCount(draft.questionId))
@@ -82,9 +89,20 @@ class BackupDeviceTest{
             try{
                 val bytes=file.readBytes();bytes[bytes.lastIndex]=(bytes.last().toInt() xor 1).toByte();corrupted.writeBytes(bytes)
                 assertTrue(runCatching{restore.inspect(Uri.fromFile(corrupted),password.toCharArray())}.isFailure)
+                corrupted.writeBytes(file.readBytes().dropLast(1).toByteArray())
+                assertTrue(runCatching{restore.inspect(Uri.fromFile(corrupted),password.toCharArray())}.isFailure)
                 assertEquals(child.id,target.errorDao().firstChild()!!.id)
             }finally{corrupted.delete()}
-        }finally{source.close();target.close();context.deleteDatabase(name);context.deleteDatabase(targetName);file.delete();photo.delete();cleanFile.delete()
+            // Recover the exact pre-restore family, including its newly confirmed question.
+            val safety=restore.inspect(checkNotNull(restore.safetyBackupUri()),password.toCharArray())
+            assertEquals(1,safety.questions)
+            restore.restore(safety,password.toCharArray())
+            assertEquals(old.id,target.errorDao().firstChild()!!.id)
+            assertEquals("恢复前新增题",target.errorDao().question(oldDraft.questionId)!!.stemText)
+            assertEquals("CONFIRMED",target.errorDao().question(oldDraft.questionId)!!.status)
+            assertNull(target.errorDao().question(draft.questionId))
+        }finally{BackupManager(context,target,tree.version).safetyBackupUri()?.path?.let{File(it).delete()}
+            source.close();target.close();context.deleteDatabase(name);context.deleteDatabase(targetName);file.delete();photo.delete();cleanFile.delete()
             evidence?.let{File(context.filesDir,it).delete()};clean?.let{File(context.filesDir,it).delete()}}
     }
 

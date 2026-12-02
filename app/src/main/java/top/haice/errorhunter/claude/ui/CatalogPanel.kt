@@ -25,6 +25,7 @@ fun CatalogPanel(container:AppContainer,book:TextbookEntity,page:Int,onSaved:()-
     var confirm by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var chosen by remember{mutableStateOf<CatalogSuggestion?>(null)}
+    var batch by remember{mutableStateOf(false)}
     fun run(block:suspend ()->Unit){
         if(busy)return
         busy=true
@@ -60,6 +61,8 @@ fun CatalogPanel(container:AppContainer,book:TextbookEntity,page:Int,onSaved:()-
                 if(depth==0)TextButton(enabled=!busy,onClick={chosen=c}){Text("核对并录入章节")}
             }
             r.unknown.forEach{Text("未识别：$it")}
+            OutlinedButton(enabled=!busy&&r.chapters.isNotEmpty()&&r.unknown.isEmpty()&&r.chapters.all{it.printedPage!=null},
+                onClick={batch=true}){Text("批量生成目录及知识点关联")}
         }
         if(message.isNotBlank())Text(message)
     }
@@ -79,6 +82,22 @@ fun CatalogPanel(container:AppContainer,book:TextbookEntity,page:Int,onSaved:()-
                 message="识别完成，尚未写入正式目录"
             }
         }){Text("确认发送")}},dismissButton={TextButton(onClick={confirm=false}){Text("取消")}})
+    }
+    if(batch){
+        var first by remember{mutableStateOf("")}
+        var last by remember{mutableStateOf("")}
+        AlertDialog(onDismissRequest={if(!busy)batch=false},title={Text("一次校准并批量保存")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("请核对印刷第1页对应的实际PDF页，以及正文最后一页。系统将自动计算所有章节范围；知识点仅关联到对应章节，未验证知识点不会自动关联。已有目录或映射不会被覆盖。")
+                OutlinedTextField(first,{first=it},label={Text("印刷第1页对应PDF页")},singleLine=true)
+                OutlinedTextField(last,{last=it},label={Text("正文最后PDF页")},singleLine=true)
+                if(message.isNotBlank())Text(message)
+            }
+        },confirmButton={TextButton(enabled=!busy&&first.toIntOrNull()!=null&&last.toIntOrNull()!=null,onClick={run{
+            val counts=container.textbooks.acceptCatalog(book.id,checkNotNull(result),checkNotNull(first.toIntOrNull())-1,checkNotNull(last.toIntOrNull())-1)
+            batch=false;result=null;onSaved()
+            message="已批量保存 ${counts.first} 个章节、${counts.second} 个章节级知识点关联。未匹配知识点仍待补充。"
+        }}){Text("确认全部保存")}},dismissButton={TextButton(enabled=!busy,onClick={batch=false}){Text("取消")}})
     }
     chosen?.let{c->
         var title by remember(c){mutableStateOf(c.name)}

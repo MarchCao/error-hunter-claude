@@ -5,7 +5,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -161,9 +166,24 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
         }
         if(book.firstBodyIndex!=null)Row{Checkbox(printed,{printed=it});Text("使用印刷页码")}
         bitmap?.let{b->
-            Box(Modifier.fillMaxWidth().heightIn(max=620.dp).pointerInput(book.id,page){
-                detectTransformGestures{_,pan,zoom,_->scale=(scale*zoom).coerceIn(1f,4f);x=(x+pan.x).coerceIn(-size.width*scale,size.width*scale);y=(y+pan.y).coerceIn(-size.height*scale,size.height*scale)}
-            }){
+            // Claim image gestures before the surrounding vertical scroll sees them.
+            // Controls and the directory remain scrollable outside the page viewport.
+            Box(Modifier.fillMaxWidth().heightIn(max=620.dp).clipToBounds().pointerInput(book.id,page){
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+                    do {
+                        val event=awaitPointerEvent(PointerEventPass.Initial)
+                        val pan=event.calculatePan()
+                        val zoom=event.calculateZoom()
+                        if(pan.x!=0f||pan.y!=0f||zoom!=1f){
+                            scale=(scale*zoom).coerceIn(1f,4f)
+                            x=(x+pan.x).coerceIn(-size.width*scale/2f,size.width*scale/2f)
+                            y=(y+pan.y).coerceIn(-size.height*scale/2f,size.height*scale/2f)
+                            event.changes.forEach{if(it.position!=it.previousPosition)it.consume()}
+                        }
+                    }while(event.changes.any{it.pressed})
+                }
+            }.testTag("textbook_page_viewport")){
                 Image(b.asImageBitmap(),"教材第${page+1}页",Modifier.fillMaxWidth().graphicsLayer{scaleX=scale;scaleY=scale;translationX=x;translationY=y})
             }
         }
