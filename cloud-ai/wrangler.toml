@@ -1,0 +1,17 @@
+name = "errorhunter-ai"
+main = "src/worker.py"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["python_workers"]
+workers_dev = true
+preview_urls = false
+[observability]
+enabled = false
+[vars]
+REAL_ANALYSIS_ENABLED = "false"
+PRICING_CONFIRMED = "false"
+[[durable_objects.bindings]]
+name = "BUDGET"
+class_name = "FamilyAI"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FamilyAI"]

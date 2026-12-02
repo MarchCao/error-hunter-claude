@@ -1,0 +1,78 @@
+"""Dedicated Cloudflare Python Worker; no shared token, no request logging."""
+import hmac,json,re
+from urllib.parse import urlsplit
+from workers import WorkerEntrypoint,DurableObject,Response,fetch
+from ehproxy.config import Config
+from ehproxy.cloud_core import valid_config,make_payload,process,error
+from ehproxy.cloud_budget import Budget
+from ehproxy.contract import load_json,ContractError
+ROUTES={"/v1/analyze","/v1/analyze-textbook-catalog"}
+HEADERS={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}
+UPSTREAM="https://dashscope.aliyuncs.com/compatible-mode/v1"
+def setting(env,name):
+    try:
+        v=getattr(env,name)
+        return v if isinstance(v,str) else ""
+    except (AttributeError,KeyError): return ""
+def config(env):
+    return Config.from_env({"DASHSCOPE_API_KEY":setting(env,"DASHSCOPE_API_KEY"),
+        "APP_ACCESS_TOKEN":setting(env,"APP_ACCESS_TOKEN"),"QWEN_BASE_URL":UPSTREAM,"QWEN_MODEL":"qwen3-vl-plus",
+        "MONTHLY_BUDGET_CNY":"10","DAILY_BUDGET_CNY":"2","INPUT_PRICE_CNY_PER_MTOK":"3","OUTPUT_PRICE_CNY_PER_MTOK":"30",
+        "PRICING_CONFIRMED":setting(env,"PRICING_CONFIRMED"),"REAL_ANALYSIS_ENABLED":setting(env,"REAL_ANALYSIS_ENABLED"),
+        "MAX_BODY_BYTES":str(8*1024*1024),"MAX_IMAGE_BYTES":str(3*1024*1024),"MAX_TOTAL_IMAGE_BYTES":str(5*1024*1024)})
+def ready(c): return bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)) and valid_config(c)
+def auth(req,c):
+    return bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)) and hmac.compare_digest(req.headers.get("authorization","").encode(),("Bearer "+c.app_access_token).encode())
+def respond(status,data): return Response.from_json(data,status=status,headers=HEADERS)
+def err(status,code,msg): return respond(*error(None,status,code,msg))
+def route(req):
+    u=urlsplit(req.url)
+    return "" if u.query or u.fragment else u.path
+async def limited_body(stream,limit):
+    if stream is None: return b""
+    reader=stream.getReader()
+    buf=bytearray()
+    try:
+        while True:
+            item=await reader.read()
+            if item.done: break
+            if len(buf)+int(item.value.byteLength)>limit:
+                await reader.cancel()
+                raise ContractError("body_too_large",413)
+            buf.extend(item.value.to_bytes())
+        return bytes(buf)
+    finally: reader.releaseLock()
+async def upstream(cfg,req):
+    r=await fetch(UPSTREAM+"/chat/completions",method="POST",redirect="error",
+        headers={"Authorization":"Bearer "+cfg.dashscope_api_key,"Content-Type":"application/json","Cache-Control":"no-store"},
+        body=json.dumps(make_payload(cfg,req),ensure_ascii=False))
+    if r.status!=200:
+        if r.body is not None: await r.body.cancel()
+        raise ValueError("provider error")
+    return load_json(await limited_body(r.body,512*1024))
+class Default(WorkerEntrypoint):
+    async def fetch(self,req):
+        try:
+            c=config(self.env); p=route(req)
+            if p=="/health" and req.method=="GET":
+                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False})
+            if p not in ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
+            if not auth(req,c): return err(401,"unauthorized","认证失败")
+            if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
+            return await self.env.BUDGET.get(self.env.BUDGET.idFromName("family-budget-v1")).fetch(req)
+        except Exception: return err(503,"service_unavailable","服务不可用")
+class FamilyAI(DurableObject):
+    async def fetch(self,req):
+        try:
+            c=config(self.env); p=route(req)
+            if p not in ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
+            if not auth(req,c): return err(401,"unauthorized","认证失败")
+            if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
+            if req.headers.get("content-type","").split(";")[0].strip().lower()!="application/json": return err(400,"invalid_content_type","需要JSON")
+            if req.headers.get("content-encoding","identity").lower() not in ("","identity"): return err(400,"unsupported_encoding","不支持压缩请求")
+            length=req.headers.get("content-length")
+            if length is not None and (not length.isdigit() or int(length)>c.max_body_bytes): return err(413,"body_too_large","请求过大")
+            try: raw=await limited_body(req.body,c.max_body_bytes)
+            except ContractError: return err(413,"body_too_large","请求过大")
+            return respond(*await process(raw,p.endswith("catalog"),c,Budget(c,self.ctx.storage),upstream))
+        except Exception: return err(503,"service_unavailable","服务不可用")
