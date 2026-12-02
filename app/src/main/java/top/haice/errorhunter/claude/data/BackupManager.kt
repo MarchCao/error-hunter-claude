@@ -149,7 +149,7 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
             require(digest.digest().joinToString(""){"%02x".format(it)}==ImageFiles.sha256(zip)){"保底备份回读校验失败"}
             // Atomic same-directory replacement only after authentication succeeds.
             android.system.Os.rename(encrypted.absolutePath,safetyFile.absolutePath)
-            val directoryFd=android.system.Os.open(parent.absolutePath,android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_DIRECTORY,0)
+            val directoryFd=android.system.Os.open(parent.absolutePath,android.system.OsConstants.O_RDONLY,0)
             try{android.system.Os.fsync(directoryFd)}finally{android.system.Os.close(directoryFd)}
         }finally{encrypted.delete();zip.delete()}
     }
