@@ -5,8 +5,10 @@ from workers import WorkerEntrypoint,DurableObject,Response,fetch
 from ehproxy.config import Config
 from ehproxy.cloud_core import valid_config,make_payload,process,error
 from ehproxy.cloud_budget import Budget
+from ehproxy.device_access import DeviceRegistry, device_id, token_from_header
 from ehproxy.contract import load_json,ContractError
 ROUTES={"/v1/analyze","/v1/analyze-textbook-catalog"}
+DEVICE_ROUTES={"/v1/device/request","/v1/device/status","/v1/device/approve","/v1/device/revoke"}
 HEADERS={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}
 UPSTREAM="https://dashscope.aliyuncs.com/compatible-mode/v1"
 def setting(env,name):
@@ -56,18 +58,37 @@ class Default(WorkerEntrypoint):
             c=config(self.env); p=route(req)
             if p=="/health" and req.method=="GET":
                 return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False})
-            if p not in ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
-            if not auth(req,c): return err(401,"unauthorized","认证失败")
+            if p not in ROUTES|DEVICE_ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
             if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
+            if not token_from_header(req.headers.get("authorization","")): return err(401,"unauthorized","认证失败")
             return await self.env.BUDGET.get(self.env.BUDGET.idFromName("family-budget-v1")).fetch(req)
         except Exception: return err(503,"service_unavailable","服务不可用")
 class FamilyAI(DurableObject):
     async def fetch(self,req):
         try:
             c=config(self.env); p=route(req)
-            if p not in ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
-            if not auth(req,c): return err(401,"unauthorized","认证失败")
+            if p not in ROUTES|DEVICE_ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
             if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
+            token=token_from_header(req.headers.get("authorization",""))
+            if not token: return err(401,"unauthorized","认证失败")
+            registry=DeviceRegistry(self.ctx.storage)
+            owner=auth(req,c)
+            if p in DEVICE_ROUTES:
+                if p in ("/v1/device/approve","/v1/device/revoke"):
+                    if not owner: return err(401,"unauthorized","认证失败")
+                    try:
+                        body=load_json(await limited_body(req.body,1024))
+                        identity=body.get("device_id")
+                        if not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{64}",identity): raise ValueError()
+                    except Exception: return err(400,"invalid_device","设备编号无效")
+                    state=await (registry.approve(identity) if p.endswith("approve") else registry.revoke(identity))
+                    return respond(200,{"status":state,"device_id":identity})
+                if owner: return err(400,"invalid_device","管理员凭据不能用于设备注册")
+                identity=device_id(token)
+                state=await registry.request(identity) if p.endswith("request") else registry.status(identity)
+                return respond(200,{"status":state,"device_id":identity})
+            if not owner and registry.status(device_id(token))!="active":
+                return err(401,"unauthorized","设备尚未授权")
             if req.headers.get("content-type","").split(";")[0].strip().lower()!="application/json": return err(400,"invalid_content_type","需要JSON")
             if req.headers.get("content-encoding","identity").lower() not in ("","identity"): return err(400,"unsupported_encoding","不支持压缩请求")
             length=req.headers.get("content-length")
