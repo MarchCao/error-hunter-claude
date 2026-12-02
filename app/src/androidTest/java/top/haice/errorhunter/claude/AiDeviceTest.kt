@@ -42,7 +42,7 @@ class AiDeviceTest {
             val repo = ErrorRepository(db, SystemFamilyClock(), originals = store)
             repo.seedKnowledge(KnowledgeAssets.loadMathGrade5(context))
             val child = repo.createChildIfAbsent("合成", 1)
-            val form = DraftInput(stemText = "家长原题", originalImagePaths = listOf(path))
+            val form = DraftInput(originalImagePaths = listOf(path))
             val draft = repo.saveDraft(child.id, null, form) as DraftSaveResult.Saved
             val other = repo.saveDraft(child.id, null, form.copy(stemText = "另一道题")) as DraftSaveResult.Saved
             val first = repo.beginAnalysis(child.id, draft.questionId, listOf(path), nodes)
@@ -59,6 +59,15 @@ class AiDeviceTest {
             assertEquals("real", updated.analysis!!.source)
             assertEquals(QuestionStatus.NEED_CONFIRM, updated.status)
             assertEquals("另一道题", repo.loadDraft(other.questionId)!!.input.stemText)
+            val manual = form.copy(stemText = "另一道题", correctAnswer = "42", childAnswer = "41",
+                primaryNodeId = "M_DEC_DIV_02", note = "家长记录")
+            repo.saveDraft(child.id, other.questionId, manual)
+            val conflictTicket = repo.beginAnalysis(child.id, other.questionId, listOf(path), nodes)
+            val conflict = repo.completeAnalysis(conflictTicket, response(conflictTicket.requestId))
+            assertEquals(manual, conflict.input)
+            assertEquals("9", conflict.analysis!!.analysis.correctAnswer)
+            assertEquals("[]", db.errorDao().question(other.questionId)!!.solutionStepsJson)
+            assertEquals("SUCCESS", db.errorDao().analysis(conflictTicket.requestId)!!.status)
             assertEquals("SUCCESS", db.errorDao().analysis(second.requestId)!!.status)
             assertEquals(0, db.errorDao().confirmedCountAll())
             assertTrue(runCatching { repo.completeAnalysis(second, response(second.requestId)) }.isFailure)

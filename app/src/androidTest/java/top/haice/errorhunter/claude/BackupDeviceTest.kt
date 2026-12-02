@@ -68,6 +68,7 @@ class BackupDeviceTest{
             assertTrue(File(context.filesDir,p).delete());assertTrue(File(context.filesDir,c).delete())
             val plan=restore.inspect(Uri.fromFile(file),password.toCharArray())
             assertEquals(1,plan.children);assertEquals(1,plan.questions);assertEquals(1,plan.books);assertEquals(1,plan.missingBooks)
+            assertNotNull(plan.backupTime);assertEquals(0,plan.currentQuestions)
             assertEquals(old.id,target.errorDao().firstChild()!!.id)
             restore.restore(plan)
             assertEquals(child.id,target.errorDao().firstChild()!!.id)
@@ -81,6 +82,8 @@ class BackupDeviceTest{
             val corrupted=File.createTempFile("corrupt-",".ehbak",context.cacheDir)
             try{
                 val bytes=file.readBytes();bytes[bytes.lastIndex]=(bytes.last().toInt() xor 1).toByte();corrupted.writeBytes(bytes)
+                assertTrue(runCatching{restore.inspect(Uri.fromFile(corrupted),password.toCharArray())}.isFailure)
+                corrupted.writeBytes(file.readBytes().dropLast(1).toByteArray())
                 assertTrue(runCatching{restore.inspect(Uri.fromFile(corrupted),password.toCharArray())}.isFailure)
                 assertEquals(child.id,target.errorDao().firstChild()!!.id)
             }finally{corrupted.delete()}

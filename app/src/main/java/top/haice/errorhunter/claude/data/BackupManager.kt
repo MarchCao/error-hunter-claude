@@ -20,7 +20,8 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 class RestorePreview internal constructor(internal val dir:File,internal val snapshot:JSONObject,
-    internal val files:Set<String>,val children:Int,val questions:Int,val books:Int,val missingBooks:Int){
+    internal val files:Set<String>,val children:Int,val questions:Int,val books:Int,val missingBooks:Int,
+    val backupTime:Long?,val currentQuestions:Int){
     fun discard(){dir.deleteRecursively()}
 }
 
@@ -103,7 +104,7 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
                 val images=requiredImages(snapshot)
                 val books=if(includeBooks)bookFiles(snapshot).filter{File(context.filesDir,it).isFile}.toSet()else emptySet()
                 val paths=(images+books).sorted();require(paths.size<=4000)
-                val manifest=JSONObject().put("format",1).put("databaseVersion",4).put("treeVersion",treeVersion)
+                val manifest=JSONObject().put("format",1).put("databaseVersion",4).put("treeVersion",treeVersion).put("createdAtEpochMillis",System.currentTimeMillis())
                 val entries=JSONObject();var total=data.size.toLong()
                 ZipOutputStream(BufferedOutputStream(FileOutputStream(zip))).use{out->
                     fun entry(name:String,bytes:ByteArray){
@@ -127,6 +128,22 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
             zip.inputStream().use{input->FileOutputStream(encrypted).use{out->BackupCipher.encrypt(input,out,password);out.fd.sync()}}
             zip.delete()
             context.contentResolver.openOutputStream(uri,"wt")?.use{out->encrypted.inputStream().use{it.copyTo(out)}}?:error("无法写入备份位置")
+            // SAF providers can report a successful write even if the destination is incomplete.
+            // Compare every encrypted byte by length and digest, without exposing plaintext.
+            val expectedLength=encrypted.length()
+            val digest=java.security.MessageDigest.getInstance("SHA-256")
+            var total=0L
+            context.contentResolver.openInputStream(uri)?.use{input->
+                val buf=ByteArray(65536)
+                while(true){
+                    val n=input.read(buf)
+                    if(n<0)break
+                    total+=n
+                    require(total<=expectedLength){"备份文件回读长度异常"}
+                    digest.update(buf,0,n)
+                }
+            }?:error("无法回读备份文件")
+            require(total==expectedLength&&digest.digest().joinToString(""){"%02x".format(it)}==ImageFiles.sha256(encrypted)){"备份文件回读校验失败"}
         }finally{work.deleteRecursively();password.fill('\u0000')}
     }
     private fun hash(bytes:ByteArray)=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)}
@@ -174,7 +191,11 @@ class BackupManager(private val context:Context,private val db:AppDatabase,priva
             val validation=AppDatabase.open(context,validationName)
             try{validation.withTransaction{replaceRows(validation.openHelper.writableDatabase,s)}}
             finally{validation.close();context.deleteDatabase(validationName)}
-            RestorePreview(work,s,assets,rows(s,"child").size,rows(s,"question").size,books.size,(books-assets).size)
+            val currentQuestions=db.withTransaction{
+                db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM question").use{c->check(c.moveToFirst());c.getInt(0)}
+            }
+            RestorePreview(work,s,assets,rows(s,"child").size,rows(s,"question").size,books.size,(books-assets).size,
+                manifest.optLong("createdAtEpochMillis",0L).takeIf{it>0L},currentQuestions)
         }catch(t:Throwable){work.deleteRecursively();throw t}finally{password.fill('\u0000')}
     }
     private fun validateRows(s:JSONObject){

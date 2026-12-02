@@ -41,7 +41,7 @@ fun BackupScreen(container:AppContainer,onRestored:()->Unit,onBack:()->Unit){
         }
     }
     val saver=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
-        if(uri!=null){val secret=password.toCharArray();run{manager.export(uri,secret,includeBooks);msg="加密备份已写入所选文件。请保管密码。"}}
+        if(uri!=null){val secret=password.toCharArray();run{manager.export(uri,secret,includeBooks);msg="加密备份已写入并通过文件回读校验。请保管密码。"}}
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         plan?.discard();plan=null;restoreUri=uri;msg=""
@@ -76,7 +76,10 @@ fun BackupScreen(container:AppContainer,onRestored:()->Unit,onBack:()->Unit){
                 run{plan=manager.inspect(uri,secret);msg="密码及归档校验通过，请核对预览。"}
             },modifier=Modifier.testTag("backup_inspect")){Text("校验并预览")}
             plan?.let{p->
-                Text("档案：${p.children} · 错题（含草稿）：${p.questions} · 教材：${p.books} · 未包含教材PDF：${p.missingBooks}")
+                Text("备份时间：" + (p.backupTime?.let{java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))} ?: "旧版备份未记录"))
+                Text("当前错题（含草稿）：${p.currentQuestions} · 备份错题：${p.questions}")
+                if(p.questions<p.currentQuestions)Text("注意：此备份题数少于当前数据，完整替换会移除当前未包含的记录。",color=MaterialTheme.colorScheme.error)
+                Text("档案：${p.children} · 教材：${p.books} · 未包含教材PDF：${p.missingBooks}")
                 Button(enabled=!busy,onClick={confirm=true},modifier=Modifier.testTag("backup_restore")){Text("确认完整替换")}
                 TextButton(enabled=!busy,onClick={p.discard();plan=null;msg="已取消恢复"}){Text("取消预览")}
             }

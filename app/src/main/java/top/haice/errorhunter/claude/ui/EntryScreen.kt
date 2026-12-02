@@ -198,6 +198,11 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
                 Text("${envelope.model} · ${envelope.promptVersion} · ${envelope.requestId.take(8)}")
                 if (envelope.analysis.lowConfidence) Text("识别置信度较低或未知，请特别核对", color = MaterialTheme.colorScheme.error)
                 envelope.analysis.warnings.forEach { Text("注意：$it") }
+                LabeledValue("题干（AI建议）", envelope.analysis.stemText)
+                LabeledValue("正确答案（AI建议）", envelope.analysis.correctAnswer)
+                LabeledValue("孩子答案（AI建议）", envelope.analysis.originalAnswer)
+                LabeledValue("知识点编号（AI建议）", envelope.analysis.primaryNodeId)
+                LabeledValue("错误描述（AI建议）", envelope.analysis.observedError)
                 envelope.analysis.solutionSteps.forEachIndexed { i, step -> Text("${i+1}. $step") }
                 LabeledValue("可能原因（AI推测）", envelope.analysis.possibleCause)
                 LabeledValue("下次怎么做（AI建议）", envelope.analysis.correctAction)

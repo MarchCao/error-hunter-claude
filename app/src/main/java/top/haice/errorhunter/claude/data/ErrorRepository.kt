@@ -352,20 +352,51 @@ class ErrorRepository(
         val node = a.primaryNodeId?.let { dao.node(it) }?.takeIf { it.active && it.isLeaf && it.verified }
         val attempt = dao.firstAttempt(q.id) ?: error("原始作答记录不存在")
         val now = clock.nowMillis()
+        val priorCard = dao.errorSummary(q.id)
+        val suggestedStem = a.stemText.trim()
+        val suggestedAnswer = a.correctAnswer?.trim()?.takeIf { it.isNotEmpty() }
+        val suggestedChildAnswer = a.originalAnswer?.trim()?.ifEmpty { null }
+        val suggestedNote = a.observedError?.trim()?.ifEmpty { null }
+        fun conflicts(existing: String?, suggested: String?): Boolean =
+            !existing.isNullOrBlank() && !suggested.isNullOrBlank() && existing.trim() != suggested.trim()
+        val conflict = conflicts(q.stemText, suggestedStem) ||
+            conflicts(q.correctAnswer, suggestedAnswer) ||
+            conflicts(attempt.originalAnswer, suggestedChildAnswer) ||
+            conflicts(q.primaryNodeId, node?.id) ||
+            conflicts(priorCard?.observedError, suggestedNote) ||
+            (priorCard != null && priorCard.errorType != ErrorType.UNKNOWN.name &&
+                priorCard.errorType != a.errorType.name)
+        // A conflicting result may refer to a different question. Keep the complete
+        // existing form and derived data together; the raw response remains a suggestion.
+        if (conflict) {
+            var kept = q.copy(source = QuestionSource.REAL.name, status = QuestionStatus.DRAFT.name,
+                revision = q.revision + 1, updatedAt = now)
+            val keptNode = kept.primaryNodeId?.let { dao.node(it) }?.let { facts(it) }
+            if (ConfirmValidator.blockers(candidate(kept, keptNode)).isEmpty())
+                kept = kept.copy(status = QuestionStatus.NEED_CONFIRM.name)
+            check(dao.updateQuestion(kept) == 1)
+            check(dao.updateAnalysis(record.copy(status = "SUCCESS", responseJson = raw)) == 1)
+            return@withTransaction loadDraft(q.id) ?: error("分析草稿回读失败")
+        }
+        val stem = q.stemText.ifBlank { suggestedStem }
+        val chosenNode = q.primaryNodeId ?: node?.id
         var changed = q.copy(
-            stemText = a.stemText.trim(), correctAnswer = a.correctAnswer?.trim()?.takeIf { it.isNotEmpty() },
-            primaryNodeId = node?.id, answerType = a.answerType.name,
-            solutionStepsJson = org.json.JSONArray(a.solutionSteps).toString(), needsCleanImage = q.needsCleanImage || a.needsCleanImage || QuestionGates.requiresCleanImage(a.stemText),
-            cleanImageVerified = false, textHash = StemNormalizer.textHash(a.stemText), source = QuestionSource.REAL.name,
+            stemText = stem, correctAnswer = q.correctAnswer?.takeIf { it.isNotBlank() } ?: suggestedAnswer,
+            primaryNodeId = chosenNode, answerType = a.answerType.name,
+            solutionStepsJson = org.json.JSONArray(a.solutionSteps).toString(), needsCleanImage = q.needsCleanImage || a.needsCleanImage || QuestionGates.requiresCleanImage(stem),
+            cleanImageVerified = q.cleanImageVerified && stem == q.stemText, textHash = StemNormalizer.textHash(stem), source = QuestionSource.REAL.name,
             status = QuestionStatus.DRAFT.name, revision = q.revision + 1, updatedAt = now,
         )
-        if (ConfirmValidator.blockers(candidate(changed, node?.let { facts(it) })).isEmpty())
+        if (ConfirmValidator.blockers(candidate(changed, chosenNode?.let { dao.node(it) }?.let { facts(it) })).isEmpty())
             changed = changed.copy(status = QuestionStatus.NEED_CONFIRM.name)
         check(dao.updateQuestion(changed) == 1)
-        dao.upsertAttempt(attempt.copy(originalAnswer = a.originalAnswer?.trim()?.ifEmpty { null }, originalWork = a.originalWork))
+        dao.upsertAttempt(attempt.copy(originalAnswer = attempt.originalAnswer?.takeIf { it.isNotBlank() } ?: suggestedChildAnswer,
+            originalWork = attempt.originalWork?.takeIf { it.isNotBlank() } ?: a.originalWork))
         dao.upsertErrorSummary(ErrorSummaryEntity(
-            questionId = q.id, sourceAttemptId = attempt.id, errorType = a.errorType.name,
-            evidenceStatus = a.evidenceStatus.name, errorLocation = a.errorLocation, observedError = a.observedError?.trim()?.ifEmpty { null },
+            questionId = q.id, sourceAttemptId = attempt.id,
+            errorType = priorCard?.errorType?.takeIf { it != ErrorType.UNKNOWN.name } ?: a.errorType.name,
+            evidenceStatus = a.evidenceStatus.name, errorLocation = a.errorLocation,
+            observedError = priorCard?.observedError?.takeIf { it.isNotBlank() } ?: suggestedNote,
             possibleCause = a.possibleCause, correctAction = a.correctAction, tip = a.tip,
             studentSummaryJson = org.json.JSONObject().put("where", a.studentSummary.where ?: org.json.JSONObject.NULL)
                 .put("why", a.studentSummary.why ?: org.json.JSONObject.NULL).put("next", a.studentSummary.next ?: org.json.JSONObject.NULL).toString(),
