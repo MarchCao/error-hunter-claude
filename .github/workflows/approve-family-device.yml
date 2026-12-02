@@ -52,3 +52,5 @@ jobs:
               print("CHECK_FAILED="+type(e).__name__)
               raise SystemExit(1)
           PY
+
+# Retry requested by owner after owner applied the scoped configuration rule.
