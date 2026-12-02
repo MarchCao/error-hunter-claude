@@ -2,9 +2,10 @@ from pathlib import Path
 import hashlib, shutil, sys
 
 root=Path(__file__).parent / "public"
-name="error-hunter-claude-v0.2.0-c1-4dea2f47-debug.apk"
-sha="a2059400c0d1f0eb36dd645012a8213ac8907846fc7d92977033b51436e18e21"
+name="error-hunter-claude-v0.2.0-c1-fe117b03-debug.apk"
+sha="11f0065101a485951dcb7d3b37730743b89b9cd3f2d4e01234c6ee9f7965ba1e"
 previous={
+    "error-hunter-claude-v0.2.0-c1-4dea2f47-debug.apk":"a2059400c0d1f0eb36dd645012a8213ac8907846fc7d92977033b51436e18e21",
     "error-hunter-claude-v0.2.0-c1-3cd534b4-debug.apk":"246c13f9d04ed4f6bf90c6a6ed2a5615bbacbdf7a7e2071d6253139759b04104",
     "error-hunter-claude-v0.2.0-c1-1656c6d1-debug.apk":"c2169be7ab10d8795953a49f24c4b56b77ab4976cf967c7fbb205b8e57b67cb9",
 }
@@ -22,9 +23,9 @@ s=index.read_text()
 start=s.index('<section class="release" aria-labelledby="device-test-title">')
 end=s.index('<section class="release" aria-labelledby="release-title">',start)
 section=('<section class="release" aria-labelledby="device-test-title"><div class="eyebrow">个人实机验收 · 非正式版</div>'
-'<h2 id="device-test-title">V0.2 C2 家庭 AI 实机测试版</h2><p>Android 7 及以上 · Claude版 · Android 自动化测试及云端真实千问识别测试已通过。</p>'
+'<h2 id="device-test-title">V0.2 C2 AI 录入优化测试版</h2><p>Android 7 及以上 · Claude版 · Android 7/14 自动化验收通过。</p>'
 f'<a class="cta" href="/test-download/{name}" download>下载最新家庭 AI 测试 APK</a>'
-'<p class="small">构建提交：4dea2f47。内置家庭 AI 服务地址，无需填写 API Key 或代理地址；首次启用需要管理员批准设备，批准后点击检查授权。已有手动代理配置可保留。公开测试密钥签名，仅用于测试，升级前请备份。教材目录识别仍需选择目录页，尚非完整自动导入。</p>'
+'<p class="small">构建提交：fe117b03。上传副本自动生成预览，裁剪可选，家长仍需核对脱敏并确认发送。新增识别等待计时及错误诊断显示。保留已有授权与手工录入；公开测试密钥签名，仅用于测试，升级前请备份。整页自动分题及实际提速尚未验收。内置教材家庭版仍在独立私有验收，本包不含教材PDF。</p>'
 f'<p class="small">SHA-256: {sha}</p></section>')
 index.write_text(s[:start]+section+s[end:])
 check=root.parent/"check_site.py"
