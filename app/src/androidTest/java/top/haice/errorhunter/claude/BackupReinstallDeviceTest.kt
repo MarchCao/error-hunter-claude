@@ -61,7 +61,8 @@ class BackupReinstallDeviceTest {
             val manager=BackupManager(context,db,tree.version)
             val plan=manager.inspect(Uri.fromFile(archive),password.toCharArray())
             assertEquals(1,plan.questions)
-            manager.restore(plan)
+            manager.restore(plan,password.toCharArray())
+            assertNull(manager.safetyBackupUri())
             val child=db.errorDao().firstChild()!!
             assertEquals("跨安装合成档案",child.nickname)
             val q=db.errorDao().confirmed(child.id).single()
