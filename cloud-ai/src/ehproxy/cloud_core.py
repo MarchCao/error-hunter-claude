@@ -8,6 +8,12 @@ from .contract import ContractError,load_json,validate_request,validate_response
 from .cloud_budget import LimitError
 PROMPT_VERSION="analyze-v3"
 PROMPT=Path(__file__).with_name("prompt-analyze-v3.txt").read_text(encoding="utf-8")
+class UpstreamFailure(Exception):
+    def __init__(self,stage,http_status=None):
+        self.stage=stage if stage in ("fetch_failed","provider_http","response_read_failed","response_json_failed") else "unknown"
+        self.http_status=http_status if type(http_status) is int and 100<=http_status<=599 else None
+        super().__init__(self.stage)
+
 def error(rid,status,code,message):
     return status,{"request_id":rid,"error":{"code":code,"message":message,"retryable":False}}
 
@@ -72,9 +78,12 @@ async def process(raw,is_catalog,cfg,budget,upstream):
     except Exception:
         return error(rid,503,"budget_unavailable","预算存储不可用，已阻止调用")
     tokens,model,status=None,None,"unknown"
+    stage="upstream_wait"
     try:
         data=await asyncio.wait_for(upstream(cfg,req),timeout=cfg.total_timeout_s)
+        stage="usage_parse"
         tokens=read_usage(data)
+        stage="completion_parse"
         actual=data["model"]
         if not isinstance(actual,str) or not (actual==cfg.qwen_model or (actual.startswith(cfg.qwen_model+"-") and len(actual)<=100 and actual[len(cfg.qwen_model)+1:].replace("-","").isdigit())):
             raise ContractError("unexpected_model")
@@ -96,11 +105,16 @@ async def process(raw,is_catalog,cfg,budget,upstream):
         status,reply="success",(200,validated)
     except TimeoutError:
         reply=error(rid,504,"upstream_timeout","分析超时，可能已产生费用；请手工录入")
+    except UpstreamFailure as e:
+        reply=error(rid,502,"upstream_error","供应商调用失败，可能已产生费用；不会自动重试")
+        reply[1]["error"]["stage"]=e.stage
+        if e.http_status is not None: reply[1]["error"]["provider_http_status"]=e.http_status
     except ContractError:
         status="invalid"
         reply=error(rid,422,"invalid_analysis","AI结果结构不符合要求，未采用结果")
     except Exception:
         reply=error(rid,502,"upstream_error","供应商调用失败，可能已产生费用；不会自动重试")
+        reply[1]["error"]["stage"]=stage
     try:
         await budget.settle(rid,status,tokens,model)
     except Exception:

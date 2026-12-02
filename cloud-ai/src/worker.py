@@ -3,7 +3,7 @@ import hmac,json,re
 from urllib.parse import urlsplit
 from workers import WorkerEntrypoint,DurableObject,Response,fetch
 from ehproxy.config import Config
-from ehproxy.cloud_core import valid_config,make_payload,process,error
+from ehproxy.cloud_core import valid_config,make_payload,process,error,UpstreamFailure
 from ehproxy.cloud_budget import Budget
 from ehproxy.device_access import DeviceRegistry, device_id, token_from_header
 from ehproxy.contract import load_json,ContractError
@@ -52,19 +52,36 @@ async def limited_body(stream,limit):
         return bytes(buf)
     finally: reader.releaseLock()
 async def upstream(cfg,req):
-    r=await fetch(UPSTREAM+"/chat/completions",method="POST",redirect="error",
-        headers={"Authorization":"Bearer "+cfg.dashscope_api_key,"Content-Type":"application/json","Cache-Control":"no-store"},
-        body=json.dumps(make_payload(cfg,req),ensure_ascii=False))
+    # redirect="error" requires a compatibility flag on this compatibility date.
+    # manual never follows redirects; reject every non-200 without forwarding credentials.
+    try:
+        r=await fetch(UPSTREAM+"/chat/completions",method="POST",redirect="manual",
+            headers={"Authorization":"Bearer "+cfg.dashscope_api_key.strip(),"Content-Type":"application/json","Cache-Control":"no-store"},
+            body=json.dumps(make_payload(cfg,req),ensure_ascii=False))
+    except Exception:
+        raise UpstreamFailure("fetch_failed") from None
     if r.status!=200:
-        if raw_http(r).body is not None: await raw_http(r).body.cancel()
-        raise ValueError("provider error")
-    return load_json(await limited_body(raw_http(r).body,512*1024))
+        code=int(r.status)
+        try:
+            if raw_http(r).body is not None: await raw_http(r).body.cancel()
+        except Exception: pass
+        raise UpstreamFailure("provider_http",code)
+    try:
+        # The request stream is already proven on the deployed Worker. Read the
+        # provider response through the same bounded reader, with explicit stage.
+        raw=await limited_body(raw_http(r).body,512*1024)
+    except Exception:
+        raise UpstreamFailure("response_read_failed") from None
+    try:
+        return load_json(raw)
+    except Exception:
+        raise UpstreamFailure("response_json_failed") from None
 class Default(WorkerEntrypoint):
     async def fetch(self,req):
         try:
             c=config(self.env); p=route(req)
             if p=="/health" and req.method=="GET":
-                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False,"owner_configured":bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)),"runtime_revision":"repair-1"})
+                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False,"owner_configured":bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)),"runtime_revision":"repair-2"})
             if p not in ROUTES|DEVICE_ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
             if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
             if not token_from_header(header(req,"authorization")): return err(401,"unauthorized","认证失败")

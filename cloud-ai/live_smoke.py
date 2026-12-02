@@ -21,6 +21,14 @@ def req(path,token=None,payload=None):
         try: body=json.loads(e.read(512*1024))
         except Exception: body={}
         return e.code,body
+def report_failure(code,r):
+    if code!=200:
+        err=r.get("error",{}) if isinstance(r,dict) else {}
+        stage=err.get("stage")
+        if stage in ("fetch_failed","provider_http","response_read_failed","response_json_failed","upstream_wait","usage_parse","completion_parse"):
+            print("AI failure stage:",stage,flush=True)
+        http=err.get("provider_http_status")
+        if type(http) is int and 100<=http<=599: print("Upstream HTTP:",http,flush=True)
 def need(ok,label):
     if not ok: raise SystemExit("FAIL: "+label)
     print("PASS: "+label)
@@ -53,6 +61,7 @@ try:
     p={"request_id":rid,"schema_version":1,"subject":"math","grade":5,"knowledge_tree_version":"synthetic-v1",
         "candidate_nodes":[{"id":"n1","name":"计算"}],"parent_note":"","images":[{"role":"original",**image(["Calculate: 3 + 4 =","Student answer: 6","Marked wrong"])}]}
     code,r=req("/v1/analyze",DEVICE,p)
+    report_failure(code,r)
     need(code==200 and r.get("source")=="real" and r.get("request_id")==rid and r.get("analysis",{}).get("correct_answer") is not None,f"real question analysis (HTTP {code})")
     need(req("/v1/analyze",DEVICE,p)[0]==409,"duplicate request blocked")
     rid=str(uuid.uuid4())
@@ -61,6 +70,7 @@ try:
        "pages":[{"pdf_page_index":0,"image":image(["Contents","1 Addition ........ 1","2 Subtraction ..... 5"])}],
        "knowledge_candidates":[{"id":"n1","name":"Addition","aliases":[]}]}
     code,r=req("/v1/analyze-textbook-catalog",DEVICE,p)
+    report_failure(code,r)
     need(code==200 and r.get("source")=="real" and r.get("request_id")==rid and bool(r.get("catalog",{}).get("chapters")),f"real catalog analysis (HTTP {code})")
 finally:
     code,r=req("/v1/device/revoke",OWNER,{"device_id":IDENTITY})

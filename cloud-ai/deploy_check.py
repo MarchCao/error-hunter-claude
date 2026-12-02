@@ -47,10 +47,10 @@ def health_probe(base):
     print("Health HTTP",code,"JSON",bool(data),"Access marker",access,"challenge marker",challenge,"CF Ray present",bool(headers.get("cf-ray")))
     for k in ("status","key_configured","owner_configured","real_analysis_enabled","pricing_confirmed","runtime_revision"):
         v=data.get(k)
-        if type(v) is bool or v in ("ready","not_configured","repair-1"): print(k,v)
+        if type(v) is bool or v in ("ready","not_configured","repair-2"): print(k,v)
     for marker in (b"1101",b"1102",b"1016",b"1020",b"1015"):
         if marker in body and not data: print("Possible Cloudflare error code",marker.decode())
-    return (code==200 and data.get("status")=="ready" and data.get("runtime_revision")=="repair-1"),access or challenge
+    return (code==200 and data.get("status")=="ready" and data.get("runtime_revision")=="repair-2"),access or challenge
 
 mode=sys.argv[1]
 if mode=="preflight":
@@ -79,7 +79,7 @@ elif mode=="probe":
             print("Health HTTP",res.status,"JSON",bool(data))
             for k in ("status","key_configured","owner_configured","real_analysis_enabled","pricing_confirmed","runtime_revision"):
                 v=data.get(k)
-                if type(v) is bool or v in ("ready","not_configured","repair-1"): print(k,v)
+                if type(v) is bool or v in ("ready","not_configured","repair-2"): print(k,v)
     except urllib.error.HTTPError as e:
         body=e.read(8192)
         print("Health HTTP",e.code)
