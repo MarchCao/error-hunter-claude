@@ -21,11 +21,11 @@ for p in root.rglob("*.html"):
     assert "haice.top" not in p.read_text()
     assert "<form" not in p.read_text()
 apks=list(root.rglob("*.apk"))
-expected={'test-download/error-hunter-claude-v0.2.0-c1-3cd534b4-debug.apk': '246c13f9d04ed4f6bf90c6a6ed2a5615bbacbdf7a7e2071d6253139759b04104', 'test-download/error-hunter-claude-v0.2.0-c1-1656c6d1-debug.apk': 'c2169be7ab10d8795953a49f24c4b56b77ab4976cf967c7fbb205b8e57b67cb9', 'test-download/error-hunter-claude-v0.2.0-c1-4dea2f47-debug.apk': 'a2059400c0d1f0eb36dd645012a8213ac8907846fc7d92977033b51436e18e21'}
+expected={'test-download/error-hunter-claude-v0.2.0-c1-4dea2f47-debug.apk': 'a2059400c0d1f0eb36dd645012a8213ac8907846fc7d92977033b51436e18e21', 'test-download/error-hunter-claude-v0.2.0-c1-3cd534b4-debug.apk': '246c13f9d04ed4f6bf90c6a6ed2a5615bbacbdf7a7e2071d6253139759b04104', 'test-download/error-hunter-claude-v0.2.0-c1-1656c6d1-debug.apk': 'c2169be7ab10d8795953a49f24c4b56b77ab4976cf967c7fbb205b8e57b67cb9', 'test-download/error-hunter-claude-v0.2.0-c1-fe117b03-debug.apk': '11f0065101a485951dcb7d3b37730743b89b9cd3f2d4e01234c6ee9f7965ba1e'}
 assert {p.relative_to(root).as_posix() for p in apks}==set(expected)
 for p in apks:
     assert hashlib.sha256(p.read_bytes()).hexdigest()==expected[p.relative_to(root).as_posix()]
-assert "/test-download/error-hunter-claude-v0.2.0-c1-4dea2f47-debug.apk" in (root/"index.html").read_text()
+assert "/test-download/error-hunter-claude-v0.2.0-c1-fe117b03-debug.apk" in (root/"index.html").read_text()
 assert "公开测试密钥签名" in (root/"index.html").read_text()
 assert "no-store" in (root/"_headers").read_text()
 assert (root/"404.html").exists()
