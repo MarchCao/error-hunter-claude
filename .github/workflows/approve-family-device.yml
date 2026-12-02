@@ -54,3 +54,5 @@ jobs:
           PY
 
 # Retry requested by owner after owner applied the scoped configuration rule.
+
+# Owner confirmed corrected rule setting saved.
