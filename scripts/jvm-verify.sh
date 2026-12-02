@@ -21,9 +21,9 @@ LIB_CP="$GL/kotlin-stdlib-$KV.jar:$GL/kotlinx-coroutines-core-jvm-1.6.4.jar:$GL/
 
 rm -rf "$OUT"; mkdir -p "$OUT/classes"
 
-# 纯源码 = 不含 android./androidx. 导入的 .kt（主源码与测试都一样判定）
+# 纯源码 = 不含 android./androidx. 导入、也不依赖 Room 实体（data.local）的 .kt（主源码与测试都一样判定）
 pure_files() {
-  find "$1" -name '*.kt' -print0 | xargs -0 grep -L -E '^import (android|androidx)\.' || true
+  find "$1" -name '*.kt' -print0 | xargs -0 grep -L -E '^import (android|androidx)\.|^import top\.haice\.errorhunter\.claude\.data\.local\.' || true
 }
 MAIN_FILES=$(pure_files "$ROOT/app/src/main/java")
 TEST_FILES=$(pure_files "$ROOT/app/src/test/java")

@@ -58,6 +58,17 @@ class QuestionRulesTest {
     }
 
     @Test
+    fun explicitDiagramReferencesCannotBypassReviewEvenWithFalseAiFlag() {
+        for (stem in listOf("根据图中的数据，求梯形面积", "如图所示", "看下表回答", "根据\n图中数据")) {
+            val gate = ok().copy(stemText = stem, needsCleanImage = false)
+            assertFalse(QuestionGates.canReview(gate))
+            assertFalse(QuestionGates.canEnterStudentPdf(gate.copy(hasCleanImage = true)))
+            assertTrue(QuestionGates.canReview(gate.copy(hasCleanImage = true, cleanImageVerified = true)))
+        }
+        assertTrue(QuestionGates.canReview(ok().copy(stemText = "梯形上底6厘米，下底12厘米，高4厘米，求面积。")))
+    }
+
+    @Test
     fun imageOnlyQuestionIsOkWhenCleanImageVerified() {
         val g = ok().copy(stemText = null, hasCleanImage = true, cleanImageVerified = true)
         assertTrue(QuestionGates.canReview(g))

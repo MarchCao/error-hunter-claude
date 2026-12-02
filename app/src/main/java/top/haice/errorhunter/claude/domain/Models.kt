@@ -49,11 +49,15 @@ data class QuestionGate(
 
 /** 进入复习/学生版 PDF 的准入规则（设计书 §4.1、§4.5）。业务规则放在这里，不放在 UI。 */
 object QuestionGates {
+    // Conservative explicit diagram/table references, independent of the model's boolean.
+    private val figureReference = Regex("如[下上左右]?图|[上下左右]图|图[中示所]|看图|读图|见图|根据[下上左左右]?图|[下上左左右]表|如表|表中|根据表格|看表|统计[图表]")
+    fun requiresCleanImage(stem: String?): Boolean =
+        figureReference.containsMatchIn(stem.orEmpty().filterNot { it.isWhitespace() })
 
     /** 学生可见的题面是否可用；返回阻止原因，空 = 可用。 */
     fun studentSurfaceBlockers(g: QuestionGate): List<String> {
         val out = ArrayList<String>()
-        if (g.needsCleanImage) {
+        if (g.needsCleanImage || requiresCleanImage(g.stemText)) {
             if (!g.hasCleanImage) out.add("这道题依赖图形/表格，需要先准备干净题图")
             else if (!g.cleanImageVerified) out.add("干净题图还没有家长确认（须不含答案和批注）")
         } else if (g.stemText.isNullOrBlank() && !(g.hasCleanImage && g.cleanImageVerified)) {

@@ -1,0 +1,203 @@
+package top.haice.errorhunter.claude
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import top.haice.errorhunter.claude.data.*
+import top.haice.errorhunter.claude.data.local.AppDatabase
+import top.haice.errorhunter.claude.domain.QuestionStatus
+import top.haice.errorhunter.claude.domain.SystemFamilyClock
+import java.io.File
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class AiDeviceTest {
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private fun response(id: String) = """{"request_id":"REQUEST_ID","schema_version":1,"model":"qwen3-vl-plus","prompt_version":"analyze-v1","source":"real","provider":"dashscope","usage":{"input_tokens":1234,"output_tokens":456,"estimated_cost_cny":0.0123},"analysis":{"stem_text":"计算：3.6 ÷ 0.4","answer_type":"NUMERIC","needs_clean_image":false,"original_answer":"0.9","original_work":"3.6 ÷ 4 = 0.9","correct_answer":"9","solution_steps":["被除数和除数同时乘10","36 ÷ 4 = 9"],"knowledge_candidates":["M_DEC_DIV_02"],"primary_node_id":"M_DEC_DIV_02","error_type":"RULE","evidence_status":"OBSERVED","error_location":"除数变为4的步骤","observed_error":"被除数仍为3.6，未同步扩大10倍","possible_cause":"可能未正确运用商不变规律","correct_action":"两个数同时扩大10倍，再计算","tip":"除数变整数，被除数同步走","student_summary":{"where":"只移动了除数的小数点","why":"可能忘了商不变规律","next":"两个数同时扩大10倍"},"confidence":0.87,"warnings":[]}}""".replace("REQUEST_ID", id)
+    private val nodes = setOf("M_DEC_DIV_02")
+
+    @Test
+    fun responseIsBoundToDraftAndRevisionAndRequiresParentConfirmation() = runBlocking {
+        val name = "ai-${UUID.randomUUID()}.db"
+        val db = AppDatabase.open(context, name)
+        val raw = File.createTempFile("synthetic-ai", ".jpg", context.cacheDir)
+        val bitmap = Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888)
+        raw.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        bitmap.recycle()
+        val store = EvidenceStore(context)
+        var original: String? = null
+        try {
+            val path = store.importFrom(Uri.fromFile(raw))
+            original = path
+            val repo = ErrorRepository(db, SystemFamilyClock(), originals = store)
+            repo.seedKnowledge(KnowledgeAssets.loadMathGrade5(context))
+            val child = repo.createChildIfAbsent("合成", 1)
+            val form = DraftInput(stemText = "家长原题", originalImagePaths = listOf(path))
+            val draft = repo.saveDraft(child.id, null, form) as DraftSaveResult.Saved
+            val other = repo.saveDraft(child.id, null, form.copy(stemText = "另一道题")) as DraftSaveResult.Saved
+            val first = repo.beginAnalysis(child.id, draft.questionId, listOf(path), nodes)
+            assertTrue(runCatching { repo.completeAnalysis(first, response("wrong-id")) }.isFailure)
+            assertTrue(runCatching { repo.saveDraft(child.id, draft.questionId, form) }.isFailure)
+            assertTrue(repo.confirm(draft.questionId) is ConfirmResult.Blocked)
+            repo.recoverInterruptedAnalysis()
+            assertEquals(QuestionStatus.DRAFT, repo.loadDraft(draft.questionId)!!.status)
+            assertEquals("INTERRUPTED", db.errorDao().analysis(first.requestId)!!.status)
+            val second = repo.beginAnalysis(child.id, draft.questionId, listOf(path), nodes)
+            assertTrue(runCatching { repo.completeAnalysis(first, response(first.requestId)) }.isFailure)
+            val updated = repo.completeAnalysis(second, response(second.requestId))
+            assertEquals("9", updated.input.correctAnswer)
+            assertEquals("real", updated.analysis!!.source)
+            assertEquals(QuestionStatus.NEED_CONFIRM, updated.status)
+            assertEquals("另一道题", repo.loadDraft(other.questionId)!!.input.stemText)
+            assertEquals("SUCCESS", db.errorDao().analysis(second.requestId)!!.status)
+            assertEquals(0, db.errorDao().confirmedCountAll())
+            assertTrue(runCatching { repo.completeAnalysis(second, response(second.requestId)) }.isFailure)
+            repo.saveDraft(child.id, draft.questionId, updated.input)
+            assertEquals("qwen3-vl-plus", db.errorDao().errorSummary(draft.questionId)!!.model)
+            assertTrue(db.errorDao().question(draft.questionId)!!.solutionStepsJson.contains("36"))
+            repo.saveDraft(child.id, draft.questionId, updated.input.copy(correctAnswer = "10"))
+            assertEquals("[]", db.errorDao().question(draft.questionId)!!.solutionStepsJson)
+            assertNull(db.errorDao().errorSummary(draft.questionId)!!.possibleCause)
+            assertTrue(repo.confirm(draft.questionId) is ConfirmResult.Confirmed)
+            assertEquals(1, db.errorDao().confirmedCountAll())
+        } finally {
+            db.close(); context.deleteDatabase(name); raw.delete()
+            original?.let { store.verifiedFile(it)?.delete() }
+        }
+    }
+
+    @Test
+    fun encryptedProxySettingsAndLocalHttpRules() = runBlocking {
+        val store = ProxySettingsStore(context)
+        val secret = "synthetic-credential-12345678"
+        try {
+            store.clear()
+            assertNull(store.load())
+            assertTrue(runCatching { store.save("https://example.invalid", secret, false) }.isFailure)
+            assertTrue(runCatching { ProxyAddress.normalize("http://example.invalid", true) }.isFailure)
+            assertTrue(runCatching { ProxyAddress.normalize("http://127.0.0.1:8000", false) }.isFailure)
+            store.save("https://example.invalid/", secret, true)
+            assertEquals("https://example.invalid", store.load()!!.baseUrl)
+            assertEquals(secret, store.load()!!.token)
+            val prefs = context.getSharedPreferences("proxy_encrypted_v1", Context.MODE_PRIVATE)
+            assertFalse(prefs.all.toString().contains(secret))
+            assertFalse(store.load().toString().contains(secret))
+        } finally { store.clear() }
+    }
+
+    @Test
+    fun clientRejectsMockWrongModelAndWrongIdAndSendsOnlyApprovedBytes() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val settings = ProxySettings(server.url("/").toString().replace("localhost", "127.0.0.1"), "synthetic-token-123456")
+            val tree = KnowledgeAssets.loadMathGrade5(context)
+            val client = AnalysisClient()
+            val rid = UUID.randomUUID().toString()
+            val health = """{"status":"ready","mock_mode":false,"key_configured":true,"real_analysis_enabled":true,"pricing_confirmed":true,"model":"qwen3-vl-plus"}"""
+            val image = byteArrayOf(1, 2, 3, 4)
+            fun enqueue(body: String) {
+                server.enqueue(MockResponse().setBody(health))
+                server.enqueue(MockResponse().setBody(body))
+            }
+            enqueue(response(rid))
+            assertEquals("9", client.analyze(settings, rid, tree, listOf(image)).envelope.analysis.correctAnswer)
+            assertEquals("/health", server.takeRequest().path)
+            val sent = server.takeRequest()
+            assertEquals("/v1/analyze", sent.path)
+            assertEquals("Bearer synthetic-token-123456", sent.getHeader("Authorization"))
+            val body = JSONObject(sent.body.readUtf8())
+            assertFalse(body.has("child_id")); assertFalse(body.has("nickname"))
+            assertEquals("AQIDBA==", body.getJSONArray("images").getJSONObject(0).getString("base64"))
+            for (invalid in listOf(
+                response("wrong"),
+                response(rid).replace("\"source\":\"real\"", "\"source\":\"mock\""),
+                response(rid).replace("qwen3-vl-plus", "other-model")
+            )) {
+                enqueue(invalid)
+                assertTrue(runCatching { client.analyze(settings, rid, tree, listOf(image)) }.isFailure)
+            }
+            assertEquals(8, server.requestCount)
+        } finally { server.shutdown() }
+    }
+
+    @Test
+    fun migrationFromV1PreservesExistingChildAndCreatesAnalysisTable() = runBlocking {
+        val name = "migration-v1-${UUID.randomUUID()}.db"
+        val dbFile = context.getDatabasePath(name)
+        dbFile.parentFile?.mkdirs()
+        val schema = JSONObject(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets.open("top.haice.errorhunter.claude.data.local.AppDatabase/1.json").bufferedReader().use { it.readText() }).getJSONObject("database")
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { sql ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val e = entities.getJSONObject(i)
+                val table = e.getString("tableName")
+                sql.execSQL(e.getString("createSql").replace("\${TABLE_NAME}", table))
+                val indexes = e.optJSONArray("indices")
+                if (indexes != null) for (j in 0 until indexes.length()) {
+                    sql.execSQL(indexes.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+            }
+            val queries = schema.getJSONArray("setupQueries")
+            for (i in 0 until queries.length()) sql.execSQL(queries.getString(i))
+            sql.execSQL("INSERT INTO child (id,nickname,grade,curriculumId,term,displayCounter,createdAt) VALUES ('old-child','合成旧档',5,'sujiao',1,0,1)")
+            sql.version = 1
+        }
+        val db = AppDatabase.open(context, name)
+        try {
+            assertEquals("old-child", db.errorDao().firstChild()!!.id)
+            assertNull(db.errorDao().analysis("not-present"))
+            assertEquals(4, db.openHelper.readableDatabase.version)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+    @Test
+    fun catalogRejectsWrongIdentityUnknownNodesAndInvalidPageWithoutWritingDirectory()=runBlocking{
+        val server=MockWebServer()
+        server.start()
+        try{
+            val settings=ProxySettings(server.url("/").toString().replace("localhost","127.0.0.1"),"synthetic-token-123456")
+            val tree=KnowledgeAssets.loadMathGrade5(context)
+            val seed=TextbookSeed.parse(context.assets.open(TextbookSeed.ASSET).bufferedReader().use{it.readText()})
+            val unknown=seed.book.copy(seedRevision=0)
+            val client=AnalysisClient()
+            val rid=UUID.randomUUID().toString()
+            val health="""{"status":"ready","mock_mode":false,"key_configured":true,"real_analysis_enabled":true,"pricing_confirmed":true,"model":"qwen3-vl-plus"}"""
+            val response="""{"request_id":"$rid","schema_version":1,"source":"real","provider":"dashscope","model":"qwen3-vl-plus","prompt_version":"catalog-v1","usage":{"input_tokens":100,"output_tokens":20,"estimated_cost_cny":0.002},"catalog":{"chapters":[{"name":"合成章节","printed_page":null,"confidence":0.8,"knowledge_node_ids":["M_DEC_DIV_02"],"sections":[]}],"unrecognized_items":[]}}"""
+            fun enqueue(body:String){server.enqueue(MockResponse().setBody(health));server.enqueue(MockResponse().setBody(body))}
+            val pages=mapOf(2 to byteArrayOf(1,2,3,4))
+            enqueue(response)
+            val result=client.catalog(settings,rid,tree,unknown,pages)
+            assertNull(result.chapters.single().printedPage)
+            assertEquals(listOf("M_DEC_DIV_02"),result.chapters.single().nodes)
+            assertEquals("/health",server.takeRequest().path)
+            val req=server.takeRequest()
+            assertEquals("/v1/analyze-textbook-catalog",req.path)
+            val sent=JSONObject(req.body.readUtf8())
+            assertFalse(sent.has("child_id"));assertFalse(sent.has("file_hash"))
+            assertEquals(1,sent.getJSONArray("pages").length())
+            val page=sent.getJSONArray("pages").getJSONObject(0)
+            assertEquals(2,page.getInt("pdf_page_index"))
+            assertEquals("AQIDBA==",page.getJSONObject("image").getString("base64"))
+            for(bad in listOf(response.replace(rid,"wrong"),response.replace("M_DEC_DIV_02","UNKNOWN_NODE"),
+                response.replace("\"printed_page\":null","\"printed_page\":0"),response.replace("\"source\":\"real\"","\"source\":\"mock\""))){
+                enqueue(bad)
+                assertTrue(runCatching{client.catalog(settings,rid,tree,unknown,pages)}.isFailure)
+            }
+            val count=server.requestCount
+            assertTrue(runCatching{client.catalog(settings,rid,tree,seed.book,pages)}.isFailure)
+            assertTrue(runCatching{client.catalog(settings,rid,tree,unknown,mapOf(-1 to byteArrayOf(1)))}.isFailure)
+            assertEquals(count,server.requestCount)
+        }finally{server.shutdown()}
+    }
+
+}

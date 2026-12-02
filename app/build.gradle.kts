@@ -6,21 +6,41 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// 构建出的 APK 记录「完整提交 SHA」。CI 会 checkout PR 的 head 提交，所以这里与 PR 页面显示的 SHA 一致。
+// -PehTests=jvm：只跑纯 JVM 单测（构建门槛）；-PehTests=robolectric：只跑 Robolectric（独立任务）；不传：全部。
+val ehTests: String? = providers.gradleProperty("ehTests").orNull
+val robolectricClasses = listOf("*ClosedLoopRepositoryTest", "*EntryViewModelSaveFailureTest")
+val unitResultsDir = layout.buildDirectory.dir("test-results/unit-${ehTests ?: "all"}")
+
 val gitSha: String = providers.exec {
-    commandLine("git", "rev-parse", "--short=8", "HEAD")
+    commandLine("git", "rev-parse", "HEAD")
     isIgnoreExitValue = true
 }.standardOutput.asText.map { it.trim().ifEmpty { "nogit" } }.getOrElse("nogit")
+
+// 家庭正式版（release）签名：只从环境变量读取私有密钥，绝不进入仓库。没有这些变量 → release 不签名。
+val releaseStoreFile: String? = System.getenv("EH_RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
+val releaseStorePassword: String? = System.getenv("EH_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias: String? = System.getenv("EH_RELEASE_KEY_ALIAS")
+val releaseKeyPassword: String? = System.getenv("EH_RELEASE_KEY_PASSWORD")
+val hasReleaseKey = releaseStoreFile != null && releaseStorePassword != null &&
+    releaseKeyAlias != null && releaseKeyPassword != null
+val publicTestKeystore: File = file("debug.keystore")
+if (hasReleaseKey && file(releaseStoreFile!!).readBytes().contentEquals(publicTestKeystore.readBytes())) {
+    throw GradleException("拒绝构建：EH_RELEASE_STORE_FILE 指向了仓库里的公开测试密钥。家庭正式版必须使用私有密钥。")
+}
 
 android {
     namespace = "top.haice.errorhunter.claude"
     compileSdk = 35
+    // 固定 Build Tools 版本：apksigner/aapt2 的验签与徽章检查依赖它（scripts/verify-apk.sh 使用同一版本）。
+    buildToolsVersion = "34.0.0"
 
     defaultConfig {
         applicationId = "top.haice.errorhunter.claude"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.2.0-c0"
+        versionCode = 2
+        versionName = "0.2.0-c1"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ksp {
@@ -30,23 +50,35 @@ android {
     }
 
     signingConfigs {
-        // 家庭候选包使用仓库内固定的非机密调试密钥，保证覆盖安装签名一致。
-        // 正式长期使用前应换成私有 release 密钥（见 docs/adr/ADR-004-signing.md）。
-        create("family") {
-            storeFile = file("debug.keystore")
+        // 公开的、非机密的测试密钥（已提交到仓库，任何人都能拿到）。
+        // 只能签 .debug 测试包；绝不能签家庭正式版（verify-apk.sh 会在 CI 中检查）。
+        create("publicTest") {
+            storeFile = publicTestKeystore
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        if (hasReleaseKey) {
+            create("familyRelease") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("family")
+            // 独立包名：测试包永远不会覆盖或冒充家庭正式版。
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("publicTest")
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("family")
+            // 没有私有密钥 → 不签名（产物是 app-release-unsigned.apk，不能安装）。
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("familyRelease") else null
         }
     }
 
@@ -66,13 +98,37 @@ android {
     }
 
     sourceSets {
-        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+        // 同一份仓库层测试源码：JVM 上由 Robolectric 跑（src/test），模拟器上跑（src/androidTest）。
+        getByName("test").java.srcDir("src/sharedTest/java")
+        getByName("androidTest") {
+            java.srcDir("src/sharedTest/java")
+            assets.srcDir("$projectDir/schemas")
+        }
     }
 
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            all {
+                // Robolectric 依赖（android-all）获取：显式指定 Maven Central，并打开日志以记录实际坐标/URL/HTTP 错误。
+                it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+                it.systemProperty("robolectric.logging", "stdout")
+                it.systemProperty("robolectric.logging.enabled", "true")
+                when (ehTests) {
+                    "jvm" -> robolectricClasses.forEach { c -> it.filter.excludeTestsMatching(c) }
+                    "robolectric" -> robolectricClasses.forEach { c -> it.filter.includeTestsMatching(c) }
+                }
+                it.reports.junitXml.outputLocation.set(unitResultsDir)
+                it.testLogging {
+                    events("passed", "failed", "skipped")
+                    showStandardStreams = true
+                    showExceptions = true
+                    showCauses = true
+                    showStackTraces = true
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
+            }
         }
     }
 
@@ -119,11 +175,15 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.test.core)
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.room.testing)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.tooling)
