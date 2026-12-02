@@ -1,0 +1,60 @@
+"""Live deployment checks: no private photos, no tokens or response bodies in logs."""
+import base64,hashlib,io,json,os,secrets,time,urllib.request,urllib.error,uuid
+from PIL import Image,ImageDraw
+BASE=os.environ["EH_SMOKE_URL"].rstrip("/")
+OWNER=os.environ["EH_AI_OWNER_TOKEN"]
+DEVICE=secrets.token_hex(32)
+IDENTITY=hashlib.sha256(DEVICE.encode()).hexdigest()
+def req(path,token=None,payload=None):
+    headers={"Accept":"application/json"}
+    if token: headers["Authorization"]="Bearer "+token
+    data=None if payload is None else json.dumps(payload).encode()
+    if data is not None: headers["Content-Type"]="application/json"
+    q=urllib.request.Request(BASE+path,data=data,headers=headers)
+    try:
+        with urllib.request.urlopen(q,timeout=110) as r:return r.status,json.loads(r.read(512*1024))
+    except urllib.error.HTTPError as e:
+        try: body=json.loads(e.read(512*1024))
+        except Exception: body={}
+        return e.code,body
+def need(ok,label):
+    if not ok: raise SystemExit("FAIL: "+label)
+    print("PASS: "+label)
+for i in range(10):
+    try:
+        code,h=req("/health")
+        if code==200 and h.get("status")=="ready":break
+    except Exception: pass
+    time.sleep(4)
+else: raise SystemExit("FAIL: health never ready")
+need(h.get("key_configured") is True and h.get("mock_mode") is False and h.get("real_analysis_enabled") is True and h.get("pricing_confirmed") is True,"real AI health")
+need(req("/v1/analyze",None,{})[0]==401,"anonymous blocked")
+code,result=req("/v1/device/request",DEVICE,{})
+need(code==200 and result.get("status")=="pending" and result.get("device_id")==IDENTITY,"pending device registered")
+try:
+    need(req("/v1/analyze",DEVICE,{})[0]==401,"pending device blocked")
+    code,result=req("/v1/device/approve",OWNER,{"device_id":IDENTITY})
+    need(code==200 and result.get("status")=="active","owner approved synthetic device")
+    def image(lines):
+        bmp=Image.new("RGB",(800,400),"white");d=ImageDraw.Draw(bmp)
+        for i,line in enumerate(lines):
+            d.text((30,40+i*70),line,fill="black",font_size=32)
+        b=io.BytesIO();bmp.save(b,"JPEG",quality=90)
+        return {"mime":"image/jpeg","base64":base64.b64encode(b.getvalue()).decode()}
+    rid=str(uuid.uuid4())
+    p={"request_id":rid,"schema_version":1,"subject":"math","grade":5,"knowledge_tree_version":"synthetic-v1",
+        "candidate_nodes":[{"id":"n1","name":"计算"}],"parent_note":"","images":[{"role":"original",**image(["Calculate: 3 + 4 =","Student answer: 6","Marked wrong"])}]}
+    code,r=req("/v1/analyze",DEVICE,p)
+    need(code==200 and r.get("source")=="real" and r.get("request_id")==rid and r.get("analysis",{}).get("correct_answer") is not None,f"real question analysis (HTTP {code})")
+    need(req("/v1/analyze",DEVICE,p)[0]==409,"duplicate request blocked")
+    rid=str(uuid.uuid4())
+    p={"request_id":rid,"schema_version":1,"knowledge_tree_version":"synthetic-v1",
+       "textbook":{"subject_id":"math","grade":5,"semester":1,"publisher":"Synthetic","edition":"Test"},
+       "pages":[{"pdf_page_index":0,"image":image(["Contents","1 Addition ........ 1","2 Subtraction ..... 5"])}],
+       "knowledge_candidates":[{"id":"n1","name":"Addition","aliases":[]}]}
+    code,r=req("/v1/analyze-textbook-catalog",DEVICE,p)
+    need(code==200 and r.get("source")=="real" and r.get("request_id")==rid and bool(r.get("catalog",{}).get("chapters")),f"real catalog analysis (HTTP {code})")
+finally:
+    code,r=req("/v1/device/revoke",OWNER,{"device_id":IDENTITY})
+    need(code==200 and r.get("status")=="revoked","synthetic device revoked")
+    need(req("/v1/analyze",DEVICE,{})[0]==401,"revoked device blocked")
