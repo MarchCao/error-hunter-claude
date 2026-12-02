@@ -123,7 +123,13 @@ class AnalysisClient {
             409 -> "请求重复或状态未知；不会自动再次扣费"
             429 -> "预算不足或调用过于频繁"
             413 -> "图片过大，请重新裁剪"
-            422 -> "AI结果结构无效，未采用结果"
+            422 -> {
+                val rule = runCatching {
+                    JSONObject(reply.body).getJSONObject("error").optString("validation_rule")
+                }.getOrDefault("").takeIf { it.matches(Regex("[a-z_]{1,64}")) }
+                "AI结果结构无效，未采用结果" + (rule?.let { "（$it）" } ?: "") +
+                    "；草稿已保留，请勿反复发送同一张图"
+            }
             503 -> "代理尚未配置或预算存储不可用"
             504 -> "分析超时，可能已产生费用"
             else -> "AI调用失败（HTTP ${reply.code}），可继续手工录入"

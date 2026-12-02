@@ -186,7 +186,14 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             else Text("已准备脱敏副本 ${prepared.keys.count { it in originalPaths }} / ${originalPaths.size}")
             if (ui.analyzing) {
                 CircularProgressIndicator()
-                Text("正在等待真实分析，草稿已保存")
+                var elapsed by remember { mutableStateOf(0) }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        kotlinx.coroutines.delay(1000)
+                        elapsed += 1
+                    }
+                }
+                Text("正在等待真实分析 · ${elapsed} 秒，草稿已保存")
                 TextButton(onClick = { vm.cancelAnalysis() }) { Text("停止等待（可能已计费）") }
             } else {
                 Button(enabled = configured && !locked && originalPaths.isNotEmpty() &&
@@ -310,7 +317,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             title = { Text("确认发送给阿里云百炼？") },
             text = {
                 Column {
-                    Text("仅发送刚才核对的 JPEG 副本和标准知识点候选，不发送孩子档案或原始照片文件。模型分析可能产生费用；结果会填入当前草稿，覆盖当前题干、答案与错点，请随后核对。")
+                    Text("仅发送刚才核对的 JPEG 副本和标准知识点候选，不发送孩子档案或原始照片文件。模型分析可能产生费用；结果会作为建议填入空白字段，保留已有手工录入内容，请随后核对。一次只分析一道题。")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = agree, onCheckedChange = { agree = it })
                         Text("我是监护人，已确认副本无姓名、学校等个人信息，了解供应商政策及费用并同意本次发送")

@@ -87,7 +87,9 @@ fun EvidencePanel(store: EvidenceStore, paths: List<String>, disabled: Boolean,
             EvidencePreview(store, path)
             if (path in preparedPaths) Text("已核对上传副本")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = !disabled, onClick = { editorPath = path }) { Text("裁剪／旋转副本") }
+                TextButton(enabled = !disabled, onClick = { editorPath = path }) {
+                    Text(if (path in preparedPaths) "裁剪／旋转副本" else "准备上传副本")
+                }
                 TextButton(enabled = !disabled, onClick = {
                     if (editorPath == path) editorPath = null
                     onPrepared(path, null)
@@ -149,9 +151,23 @@ private fun UploadCopyEditor(store: EvidenceStore, path: String, disabled: Boole
     var busy by remember(path) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun invalidate() { preview = null; preparedBytes = null; error = null; onPrepared(null) }
+    suspend fun prepare(selected: UploadCrop) {
+        busy = true
+        try {
+            val bytes = store.uploadCopy(path, selected)
+            preview = withContext(Dispatchers.IO) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+            preparedBytes = bytes.takeIf { preview != null }
+            error = if (preview == null) "预览无法解码" else null
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: "处理失败" }
+        finally { busy = false }
+    }
+    // No crop required when the photo already contains only the intended question.
+    // Preview remains local; explicit confirmation is still required before upload.
+    LaunchedEffect(store, path) { prepare(crop) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("上传副本预处理（本地）", style = MaterialTheme.typography.titleMedium)
-        Text("旋转后裁去四边的姓名、学校等信息；检查完整题面和原作答仍在。原图不会改变。核对预览后才可使用此副本；原图不会发送。")
+        Text("自动生成去除照片元数据的副本。若照片仅含目标题目且无姓名、学校等个人信息，直接核对下方预览即可；否则请裁剪或旋转。原图不会发送。")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(enabled = !busy && !disabled, onClick = {
                 rotation = (rotation + 90) % 360; left = 0f; top = 0f; right = 0f; bottom = 0f; invalidate()
@@ -167,18 +183,9 @@ private fun UploadCopyEditor(store: EvidenceStore, path: String, disabled: Boole
                 invalidate()
             }, valueRange = 0f..0.45f)
         }
-        OutlinedButton(enabled = !busy && !disabled, onClick = {
+        OutlinedButton(enabled = !busy && !disabled && preparedBytes == null, onClick = {
             busy = true
-            scope.launch {
-                try {
-                    val bytes = store.uploadCopy(path, crop)
-                    preview = withContext(Dispatchers.IO) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-                    preparedBytes = bytes.takeIf { preview != null }
-                    error = if (preview == null) "预览无法解码" else null
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { error = e.message ?: "处理失败" }
-                finally { busy = false }
-            }
+            scope.launch { prepare(crop) }
         }) { Text(if (busy) "处理中…" else "生成脱敏副本预览") }
         preview?.let { Image(it.asImageBitmap(), contentDescription = "待核对上传副本",
             modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp), contentScale = ContentScale.Fit) }
