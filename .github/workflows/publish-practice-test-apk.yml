@@ -1,4 +1,4 @@
-name: Publish verified V0.2 device test APK (one-time)
+name: Publish verified C2 device test APK (one-time)
 on:
   push:
     branches: [website/practice]
@@ -21,7 +21,7 @@ jobs:
         with:
           name: apk-and-reports
           repository: MarchCao/error-hunter-claude
-          run-id: '46666434480'
+          run-id: '46795530572'
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/verified-build
       - name: Verify and publish atomically
@@ -30,13 +30,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 website/practice/publish_test_apk.py "$RUNNER_TEMP/verified-build"
-          cp website/practice/check_test_site.py website/practice/check_site.py
           python3 website/practice/check_site.py
           node --check website/practice/public/release.js
           node --check website/practice/public/resources/resources.js
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add website/practice/public/index.html website/practice/public/_headers website/practice/public/test-download/ website/practice/check_site.py
-          git commit -m "Publish verified V0.2 device-test APK on Practice (not stable release)"
+          git commit -m "Publish verified C2 test APK on Practice (manual proxy configuration)"
           git push origin HEAD:refs/heads/website/practice
           git rev-parse HEAD
