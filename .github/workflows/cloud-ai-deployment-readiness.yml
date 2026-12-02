@@ -50,3 +50,5 @@ jobs:
           except Exception:
               print('Cloudflare remote access: failed; no deployment attempted')
           PY
+
+# Recheck after owner adds Cloudflare deployment credentials; no deployment or secret output.
