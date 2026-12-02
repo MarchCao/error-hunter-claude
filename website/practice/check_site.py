@@ -21,9 +21,11 @@ for p in root.rglob("*.html"):
     assert "haice.top" not in p.read_text()
     assert "<form" not in p.read_text()
 apks=list(root.rglob("*.apk"))
-assert len(apks)==1 and apks[0].relative_to(root).as_posix()=="test-download/error-hunter-claude-v0.2.0-c1-3cd534b4-debug.apk"
-assert apks[0].stat().st_size==12276606
-assert hashlib.sha256(apks[0].read_bytes()).hexdigest()=="246c13f9d04ed4f6bf90c6a6ed2a5615bbacbdf7a7e2071d6253139759b04104"
+expected={"test-download/error-hunter-claude-v0.2.0-c1-3cd534b4-debug.apk":"246c13f9d04ed4f6bf90c6a6ed2a5615bbacbdf7a7e2071d6253139759b04104","test-download/error-hunter-claude-v0.2.0-c1-1656c6d1-debug.apk":"c2169be7ab10d8795953a49f24c4b56b77ab4976cf967c7fbb205b8e57b67cb9"}
+assert {p.relative_to(root).as_posix() for p in apks}==set(expected)
+for p in apks:
+    assert hashlib.sha256(p.read_bytes()).hexdigest()==expected[p.relative_to(root).as_posix()]
+assert "/test-download/error-hunter-claude-v0.2.0-c1-1656c6d1-debug.apk" in (root/"index.html").read_text()
 assert "公开测试密钥签名" in (root/"index.html").read_text()
 assert "no-store" in (root/"_headers").read_text()
 assert (root/"404.html").exists()
