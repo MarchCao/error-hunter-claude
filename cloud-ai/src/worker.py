@@ -18,7 +18,7 @@ def setting(env,name):
     except (AttributeError,KeyError): return ""
 def config(env):
     return Config.from_env({"DASHSCOPE_API_KEY":setting(env,"DASHSCOPE_API_KEY"),
-        "APP_ACCESS_TOKEN":setting(env,"APP_ACCESS_TOKEN"),"QWEN_BASE_URL":UPSTREAM,"QWEN_MODEL":"qwen3-vl-plus",
+        "APP_ACCESS_TOKEN":setting(env,"APP_ACCESS_TOKEN"),"QWEN_BASE_URL":UPSTREAM,"QWEN_MODEL":"qwen3-vl-plus","QWEN_JSON_MODE":"true",
         "MONTHLY_BUDGET_CNY":"10","DAILY_BUDGET_CNY":"2","INPUT_PRICE_CNY_PER_MTOK":"3","OUTPUT_PRICE_CNY_PER_MTOK":"30",
         "PRICING_CONFIRMED":setting(env,"PRICING_CONFIRMED"),"REAL_ANALYSIS_ENABLED":setting(env,"REAL_ANALYSIS_ENABLED"),
         "MAX_BODY_BYTES":str(8*1024*1024),"MAX_IMAGE_BYTES":str(3*1024*1024),"MAX_TOTAL_IMAGE_BYTES":str(5*1024*1024)})
@@ -81,7 +81,7 @@ class Default(WorkerEntrypoint):
         try:
             c=config(self.env); p=route(req)
             if p=="/health" and req.method=="GET":
-                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False,"owner_configured":bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)),"runtime_revision":"repair-2"})
+                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False,"owner_configured":bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)),"runtime_revision":"repair-3"})
             if p not in ROUTES|DEVICE_ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
             if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
             if not token_from_header(header(req,"authorization")): return err(401,"unauthorized","认证失败")

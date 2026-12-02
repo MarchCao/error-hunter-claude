@@ -22,8 +22,15 @@ def req(path,token=None,payload=None):
         except Exception: body={}
         return e.code,body
 def report_failure(code,r):
+    timing=r.get("timing_ms",{}) if isinstance(r,dict) else {}
+    if isinstance(timing,dict):
+        for k in ("provider","processing"):
+            v=timing.get(k)
+            if type(v) is int and 0<=v<=300000: print("TIMING_"+k.upper()+"_MS="+str(v),flush=True)
     if code!=200:
         err=r.get("error",{}) if isinstance(r,dict) else {}
+        rule=err.get("validation_rule")
+        if isinstance(rule,str) and __import__("re").fullmatch("[a-z_]{1,64}",rule): print("VALIDATION_RULE="+rule,flush=True)
         stage=err.get("stage")
         if stage in ("fetch_failed","provider_http","response_read_failed","response_json_failed","upstream_wait","usage_parse","completion_parse"):
             print("AI failure stage:",stage,flush=True)
@@ -64,6 +71,17 @@ try:
     report_failure(code,r)
     need(code==200 and r.get("source")=="real" and r.get("request_id")==rid and r.get("analysis",{}).get("correct_answer") is not None,f"real question analysis (HTTP {code})")
     need(req("/v1/analyze",DEVICE,p)[0]==409,"duplicate request blocked")
+    # Synthetic reproduction of the reported decimal shift error, not the private photograph.
+    rid=str(uuid.uuid4())
+    p={"request_id":rid,"schema_version":1,"subject":"math","grade":5,"knowledge_tree_version":"synthetic-v1",
+       "candidate_nodes":[{"id":"M_MUL_01","name":"小数乘整数"},{"id":"M_DEC_DIV_02","name":"小数除法"}],"parent_note":"",
+       "images":[{"role":"original",**image(["Given 24 x 35 = 840","0.024 x 35 = 0.084","Student answer: 0.084 (wrong)"])}]}
+    start=time.monotonic()
+    code,r=req("/v1/analyze",DEVICE,p)
+    print("DECIMAL_CASE_TOTAL_MS="+str(round((time.monotonic()-start)*1000)),flush=True)
+    report_failure(code,r)
+    a=r.get("analysis",{})
+    need(code==200 and r.get("source")=="real" and r.get("request_id")==rid and a.get("correct_answer")=="0.84" and a.get("original_answer")=="0.084" and a.get("primary_node_id")=="M_MUL_01","decimal error exact answer, original answer and node")
     rid=str(uuid.uuid4())
     p={"request_id":rid,"schema_version":1,"knowledge_tree_version":"synthetic-v1",
        "textbook":{"subject_id":"math","grade":5,"semester":1,"publisher":"Synthetic","edition":"Test"},

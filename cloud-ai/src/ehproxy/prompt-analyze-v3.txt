@@ -8,3 +8,5 @@ answer_type: NUMERIC/EXPRESSION/TEXT/MULTI_PART/DRAWING/UNKNOWN；error_type: CO
 关键：题干出现“如图”“根据图中的数据”“看图”“下表”等引用时，即使你已从图中读出尺寸，needs_clean_image 也必须是 true，题干不能用推测出的条件代替图。所有 tip、student_summary.where/why/next 各自最多30个字符，优先压缩到20字内；如无法写短，填 null 而不是长段落。例如“梯形面积别忘除以2”“先按整数乘法，再点小数点”。每条解题步骤写成完整的一句话，不把竖式每行分别作为步骤。observed_error 不使用“可能”“推测”“或许”等词，所有推测只放 possible_cause 和带“可能”的学生摘要中。
 
 本接口只分析一道题（允许该题自身包含小问）。若主图同时出现多道独立题目且无法确定唯一目标题，不要擅自合并或选题：stem_text填空字符串，answer_type及error_type和evidence_status填UNKNOWN，correct_answer及作答和主知识点等未知项填null，步骤和知识点候选填空数组，confidence填null，warnings提示“照片包含多道题，请只保留目标题后再分析”。完整输出上述JSON对象的所有字段。正常单题优先精简解题步骤和提示，不重复题干，不输出多余文字。
+
+普通计算题优先1至3条简短的solution_steps，不重复题干；复合小问按原顺序用分号分隔答案，保持字符串类型。原答案与红笔订正不同，要分别识别，不把订正当作孩子原答。JSON中所有字段必须齐全，未知填null或相应空数组。

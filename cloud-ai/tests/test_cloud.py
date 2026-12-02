@@ -66,3 +66,12 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("unlisted-private-marker",json.dumps(data))
         self.assertIsInstance(data["timing_ms"]["provider"],int)
         self.assertGreaterEqual(data["timing_ms"]["processing"],0)
+
+    async def test_json_mode_uses_structured_output_for_question_only(self):
+        from dataclasses import replace
+        cfg=replace(self.c,qwen_json_mode=True)
+        question=request()
+        payload=make_payload(cfg,question)
+        self.assertEqual(payload["response_format"],{"type":"json_object"})
+        self.assertFalse(payload["enable_thinking"])
+        self.assertNotIn("response_format",make_payload(cfg,question|{"catalog":{"subject_id":"math"}}))

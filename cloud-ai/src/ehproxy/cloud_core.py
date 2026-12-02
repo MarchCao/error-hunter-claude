@@ -6,7 +6,7 @@ from . import catalog
 from .answer_adapter import adapt_analysis
 from .contract import ContractError,load_json,validate_request,validate_response
 from .cloud_budget import LimitError
-PROMPT_VERSION="analyze-v3"
+PROMPT_VERSION="analyze-v3.1"
 PROMPT=Path(__file__).with_name("prompt-analyze-v3.txt").read_text(encoding="utf-8")
 class UpstreamFailure(Exception):
     def __init__(self,stage,http_status=None):
@@ -47,7 +47,7 @@ def make_payload(cfg, req):
     content.extend({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + im["base64"]}} for im in req["images"])
     payload = {"model": cfg.qwen_model, "stream": False, "max_tokens": cfg.max_output_tokens,
                "enable_thinking": False, "messages": [{"role": "system", "content": catalog.PROMPT if "catalog" in req else PROMPT}, {"role": "user", "content": content}]}
-    if cfg.qwen_json_mode:
+    if cfg.qwen_json_mode and "catalog" not in req:
         payload["response_format"] = {"type": "json_object"}
     return payload
 
