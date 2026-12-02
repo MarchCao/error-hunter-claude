@@ -2,17 +2,21 @@
 import base64,hashlib,io,json,os,secrets,time,urllib.request,urllib.error,uuid
 from PIL import Image,ImageDraw
 BASE=os.environ["EH_SMOKE_URL"].rstrip("/")
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        return None
+OPENER=urllib.request.build_opener(NoRedirect())
 OWNER=os.environ["EH_AI_OWNER_TOKEN"]
 DEVICE=secrets.token_hex(32)
 IDENTITY=hashlib.sha256(DEVICE.encode()).hexdigest()
 def req(path,token=None,payload=None):
-    headers={"Accept":"application/json"}
+    headers={"Accept":"application/json","User-Agent":"ErrorHunter-Health/1.0"}
     if token: headers["Authorization"]="Bearer "+token
     data=None if payload is None else json.dumps(payload).encode()
     if data is not None: headers["Content-Type"]="application/json"
     q=urllib.request.Request(BASE+path,data=data,headers=headers)
     try:
-        with urllib.request.urlopen(q,timeout=110) as r:return r.status,json.loads(r.read(512*1024))
+        with OPENER.open(q,timeout=110) as r:return r.status,json.loads(r.read(512*1024))
     except urllib.error.HTTPError as e:
         try: body=json.loads(e.read(512*1024))
         except Exception: body={}

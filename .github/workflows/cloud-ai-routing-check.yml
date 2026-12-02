@@ -1,0 +1,47 @@
+name: Diagnose AI routing and verify intended hostname
+on:
+  push:
+    branches: [cloud/ai-proxy]
+    paths: ['.github/workflows/cloud-ai-routing-check.yml']
+permissions:
+  contents: read
+concurrency:
+  group: errorhunter-ai-first-deploy
+  cancel-in-progress: false
+jobs:
+  routing:
+    if: github.run_attempt == 1 && github.repository == 'MarchCao/error-hunter-claude'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: cloud-ai
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify original route and classify HTTP errors
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          EH_AI_OWNER_TOKEN: ${{ secrets.EH_AI_OWNER_TOKEN }}
+        run: |
+          python deploy_check.py repair
+          python deploy_check.py routing
+      - name: Bind only the intended unused AI hostname
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python deploy_check.py attach
+      - name: Verify HTTPS and exact Worker revision before sending credentials
+        run: python deploy_check.py custom-health
+      - name: Install synthetic image dependency
+        run: python -m pip install 'Pillow>=11.3,<13'
+      - name: Verify real AI and device authorization on final APK endpoint
+        env:
+          EH_SMOKE_URL: https://ai.haicechina.com
+          EH_AI_OWNER_TOKEN: ${{ secrets.EH_AI_OWNER_TOKEN }}
+        run: python live_smoke.py
