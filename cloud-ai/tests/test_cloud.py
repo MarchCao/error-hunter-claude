@@ -52,3 +52,17 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
             data=fixture();data["model"]="unapproved";return data
         code,_=await process(json.dumps(request()).encode(),False,self.c,self.b,bad)
         self.assertEqual(code,422);self.assertEqual(self.b.count("SELECT cost_micros AS n FROM usage_requests"),9000)
+
+    async def test_invalid_response_has_rule_without_leaking_text(self):
+        async def bad(cfg,req):
+            data=fixture()
+            a=json.loads(data["choices"][0]["message"]["content"])
+            a["primary_node_id"]="unlisted-private-marker"
+            data["choices"][0]["message"]["content"]=json.dumps(a)
+            return data
+        code,data=await process(json.dumps(request()).encode(),False,self.c,self.b,bad)
+        self.assertEqual(code,422)
+        self.assertEqual(data["error"]["validation_rule"],"node_not_whitelisted")
+        self.assertNotIn("unlisted-private-marker",json.dumps(data))
+        self.assertIsInstance(data["timing_ms"]["provider"],int)
+        self.assertGreaterEqual(data["timing_ms"]["processing"],0)

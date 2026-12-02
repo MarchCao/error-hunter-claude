@@ -1,5 +1,5 @@
 """Cloud transport adapter; reuses the existing verified v1 contracts."""
-import asyncio,json,math,re
+import asyncio,json,math,re,time
 from pathlib import Path
 from urllib.parse import urlparse
 from . import catalog
@@ -78,9 +78,12 @@ async def process(raw,is_catalog,cfg,budget,upstream):
     except Exception:
         return error(rid,503,"budget_unavailable","预算存储不可用，已阻止调用")
     tokens,model,status=None,None,"unknown"
+    started=time.monotonic()
+    upstream_ms=None
     stage="upstream_wait"
     try:
         data=await asyncio.wait_for(upstream(cfg,req),timeout=cfg.total_timeout_s)
+        upstream_ms=round((time.monotonic()-started)*1000)
         stage="usage_parse"
         tokens=read_usage(data)
         stage="completion_parse"
@@ -109,9 +112,12 @@ async def process(raw,is_catalog,cfg,budget,upstream):
         reply=error(rid,502,"upstream_error","供应商调用失败，可能已产生费用；不会自动重试")
         reply[1]["error"]["stage"]=e.stage
         if e.http_status is not None: reply[1]["error"]["provider_http_status"]=e.http_status
-    except ContractError:
+    except ContractError as e:
         status="invalid"
         reply=error(rid,422,"invalid_analysis","AI结果结构不符合要求，未采用结果")
+        # Stable contract rule only; never include model output, image, or user text.
+        if isinstance(e.rule,str) and re.fullmatch(r"[a-z_]{1,64}",e.rule):
+            reply[1]["error"]["validation_rule"]=e.rule
     except Exception:
         reply=error(rid,502,"upstream_error","供应商调用失败，可能已产生费用；不会自动重试")
         reply[1]["error"]["stage"]=stage
@@ -119,4 +125,6 @@ async def process(raw,is_catalog,cfg,budget,upstream):
         await budget.settle(rid,status,tokens,model)
     except Exception:
         return error(rid,503,"budget_unavailable","结算存储失败，保留预算预留")
+    # Timings are response metadata only; no logging of content or credentials.
+    reply[1]["timing_ms"]={"provider":upstream_ms,"processing":round((time.monotonic()-started)*1000)}
     return reply
