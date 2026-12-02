@@ -30,6 +30,8 @@ fun ProxySettingsPanel(store: ProxySettingsStore) {
     var configured by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var advanced by remember { mutableStateOf(false) }
+    var deviceId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(store) {
         try {
@@ -40,7 +42,35 @@ fun ProxySettingsPanel(store: ProxySettingsStore) {
         catch (_: Exception) { message = "代理配置无法解密，请清除后重新设置" }
     }
     SectionCard(title = "AI代理（家长）") {
-        Text(if (configured) "已保存代理配置（不代表百炼已连通）" else "AI未配置，手工录入不受影响")
+        Text(if(configured)"家庭AI连接已保存（实际识别时验证服务）" else "首次启用家庭AI无需填写地址或密钥")
+        if(!configured){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(checked=policy,onCheckedChange={policy=it},enabled=!busy)
+                Text("已核对百炼地域、儿童数据处理与留存政策及费用")
+            }
+            Button(enabled=!busy&&policy,onClick={
+                busy=true
+                scope.launch{
+                    try{
+                        val result=store.activateFamily(policy)
+                        deviceId=result.deviceId
+                        configured=result.status=="active"
+                        if(configured)url=store.load()?.baseUrl.orEmpty()
+                        message=when(result.status){
+                            "active"->"家庭AI已启用，无需其他配置"
+                            "pending"->"设备授权申请已提交，管理员批准后点击检查授权"
+                            "capacity"->"授权名额暂满，请联系管理员"
+                            else->"此设备授权已撤销，请联系管理员"
+                        }
+                    }catch(e:CancellationException){throw e}
+                    catch(e:Exception){message=e.message?:"家庭AI连接失败"}
+                    finally{busy=false}
+                }
+            }){Text(if(deviceId==null)"启用家庭AI" else "检查授权")}
+            if(!configured)deviceId?.let{Text("设备编号（非密钥）：$it")}
+        }
+        TextButton(enabled=!busy,onClick={advanced=!advanced}){Text(if(advanced)"收起高级设置" else "高级设置（可选）")}
+        if(advanced){
         OutlinedTextField(value = url, onValueChange = { url = it }, enabled = !busy,
             label = { Text("代理HTTPS根地址") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = token, onValueChange = { token = it }, enabled = !busy,
@@ -70,6 +100,7 @@ fun ProxySettingsPanel(store: ProxySettingsStore) {
                 finally { busy = false }
             }
         }) { Text("清除代理配置") }
+        }
         message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

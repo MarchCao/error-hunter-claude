@@ -105,6 +105,29 @@ class AiDeviceTest {
     }
 
     @Test
+    fun familyActivationChecksDeviceIdentityAndNeverSendsPersonalData()=runBlocking{
+        val server=MockWebServer()
+        server.start()
+        try{
+            val settings=ProxySettings(server.url("/").toString().replace("localhost","127.0.0.1"),"a".repeat(64))
+            val id=FamilyActivationClient.fingerprint(settings.token)
+            val client=FamilyActivationClient()
+            server.enqueue(MockResponse().setBody("""{"status":"pending","device_id":"$id"}"""))
+            assertEquals("pending",client.requestAccess(settings).status)
+            val req=server.takeRequest()
+            assertEquals("/v1/device/request",req.path)
+            assertEquals("Bearer "+settings.token,req.getHeader("Authorization"))
+            assertEquals("{}",req.body.readUtf8())
+            server.enqueue(MockResponse().setBody("""{"status":"active","device_id":"wrong"}"""))
+            assertTrue(runCatching{client.requestAccess(settings)}.isFailure)
+            server.enqueue(MockResponse().setBody("""{"status":"active","device_id":"$id"}"""))
+            assertEquals("active",client.requestAccess(settings).status)
+            server.enqueue(MockResponse().setResponseCode(503))
+            assertTrue(runCatching{client.requestAccess(settings)}.isFailure)
+        }finally{server.shutdown()}
+    }
+
+    @Test
     fun clientRejectsMockWrongModelAndWrongIdAndSendsOnlyApprovedBytes() = runBlocking {
         val server = MockWebServer()
         server.start()
