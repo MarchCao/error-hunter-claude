@@ -24,13 +24,17 @@ for i in range(10):
     try:
         code,h=req("/health")
         if code==200 and h.get("status")=="ready":break
-    except Exception: pass
+        print("Health check HTTP",code,"status",h.get("status") if h.get("status") in ("ready","not_configured") else "unavailable",
+              "key",h.get("key_configured") is True,"owner",h.get("owner_configured") is True,
+              "enabled",h.get("real_analysis_enabled") is True,"pricing",h.get("pricing_confirmed") is True,
+              "worker_error",h.get("error",{}).get("code") if h.get("error",{}).get("code") in ("worker_runtime_error","durable_runtime_error","service_unavailable") else "unknown")
+    except Exception as e: print("Health transport error",type(e).__name__)
     time.sleep(4)
 else: raise SystemExit("FAIL: health never ready")
 need(h.get("key_configured") is True and h.get("mock_mode") is False and h.get("real_analysis_enabled") is True and h.get("pricing_confirmed") is True,"real AI health")
 need(req("/v1/analyze",None,{})[0]==401,"anonymous blocked")
 code,result=req("/v1/device/request",DEVICE,{})
-need(code==200 and result.get("status")=="pending" and result.get("device_id")==IDENTITY,"pending device registered")
+need(code==200 and result.get("status")=="pending" and result.get("device_id")==IDENTITY,f"pending device registered (HTTP {code})")
 try:
     need(req("/v1/analyze",DEVICE,{})[0]==401,"pending device blocked")
     code,result=req("/v1/device/approve",OWNER,{"device_id":IDENTITY})

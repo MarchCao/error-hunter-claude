@@ -31,6 +31,35 @@ if mode=="preflight":
     require(not any(x.get("id")==NAME for x in scripts),"Dedicated Worker already exists; refuse overwrite")
     worker_url()
     print("PASS: credential presence, remote Worker list and account subdomain verified")
+elif mode=="repair":
+    scripts=api("/accounts/"+ACCOUNT+"/workers/scripts")
+    require(isinstance(scripts,list) and sum(x.get("id")==NAME for x in scripts)==1,"Dedicated Worker not uniquely present; stop")
+    settings=api("/accounts/"+ACCOUNT+"/workers/scripts/"+NAME+"/settings")
+    bindings=settings.get("bindings",[])
+    names={x.get("name") for x in bindings if isinstance(x,dict)}
+    require({"DASHSCOPE_API_KEY","APP_ACCESS_TOKEN","BUDGET"}<=names,"Expected dedicated bindings missing; stop")
+    require(bool(re.fullmatch(r"[a-fA-F0-9]{64}",os.environ.get("EH_AI_OWNER_TOKEN",""))),"Owner token missing or invalid")
+    print("PASS: existing dedicated Worker and required binding names verified; no values read")
+elif mode=="probe":
+    try:
+        with urllib.request.urlopen(worker_url()+"/health",timeout=25) as res:
+            body=res.read(8192)
+            try: data=json.loads(body)
+            except Exception: data={}
+            print("Health HTTP",res.status,"JSON",bool(data))
+            for k in ("status","key_configured","owner_configured","real_analysis_enabled","pricing_confirmed","runtime_revision"):
+                v=data.get(k)
+                if type(v) is bool or v in ("ready","not_configured","repair-1"): print(k,v)
+    except urllib.error.HTTPError as e:
+        body=e.read(8192)
+        print("Health HTTP",e.code)
+        try:
+            code=json.loads(body).get("error",{}).get("code")
+            if code in ("service_unavailable","worker_runtime_error","durable_runtime_error","not_found"):print("Worker error",code)
+        except Exception:
+            for marker in (b"1101",b"1102",b"1016",b"1020"):
+                if marker in body: print("Possible Cloudflare error code",marker.decode())
+    except Exception as e:print("Health transport error",type(e).__name__)
 elif mode=="worker-url":
     print(worker_url())
 elif mode=="attach":

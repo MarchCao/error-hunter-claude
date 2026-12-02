@@ -24,8 +24,14 @@ def config(env):
         "MAX_BODY_BYTES":str(8*1024*1024),"MAX_IMAGE_BYTES":str(3*1024*1024),"MAX_TOTAL_IMAGE_BYTES":str(5*1024*1024)})
 def ready(c): return bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)) and valid_config(c)
 def auth(req,c):
-    return bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)) and hmac.compare_digest(req.headers.get("authorization","").encode(),("Bearer "+c.app_access_token).encode())
-def respond(status,data): return Response.from_json(data,status=status,headers=HEADERS)
+    return bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)) and hmac.compare_digest(header(req,"authorization").encode(),("Bearer "+c.app_access_token).encode())
+def respond(status,data):
+    return Response(json.dumps(data,ensure_ascii=False),status=status,headers={**HEADERS,"Content-Type":"application/json; charset=utf-8"})
+def raw_http(obj):
+    return getattr(obj,"js_object",obj)
+def header(req,name,default=""):
+    value=req.headers.get(name)
+    return str(value) if value is not None else default
 def err(status,code,msg): return respond(*error(None,status,code,msg))
 def route(req):
     u=urlsplit(req.url)
@@ -41,7 +47,8 @@ async def limited_body(stream,limit):
             if len(buf)+int(item.value.byteLength)>limit:
                 await reader.cancel()
                 raise ContractError("body_too_large",413)
-            buf.extend(item.value.to_bytes())
+            value=item.value
+            buf.extend(value.to_bytes() if hasattr(value,"to_bytes") else bytes(value.to_py()))
         return bytes(buf)
     finally: reader.releaseLock()
 async def upstream(cfg,req):
@@ -49,27 +56,27 @@ async def upstream(cfg,req):
         headers={"Authorization":"Bearer "+cfg.dashscope_api_key,"Content-Type":"application/json","Cache-Control":"no-store"},
         body=json.dumps(make_payload(cfg,req),ensure_ascii=False))
     if r.status!=200:
-        if r.body is not None: await r.body.cancel()
+        if raw_http(r).body is not None: await raw_http(r).body.cancel()
         raise ValueError("provider error")
-    return load_json(await limited_body(r.body,512*1024))
+    return load_json(await limited_body(raw_http(r).body,512*1024))
 class Default(WorkerEntrypoint):
     async def fetch(self,req):
         try:
             c=config(self.env); p=route(req)
             if p=="/health" and req.method=="GET":
-                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False})
+                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False,"owner_configured":bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)),"runtime_revision":"repair-1"})
             if p not in ROUTES|DEVICE_ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
             if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
-            if not token_from_header(req.headers.get("authorization","")): return err(401,"unauthorized","认证失败")
-            return await self.env.BUDGET.get(self.env.BUDGET.idFromName("family-budget-v1")).fetch(req)
-        except Exception: return err(503,"service_unavailable","服务不可用")
+            if not token_from_header(header(req,"authorization")): return err(401,"unauthorized","认证失败")
+            return await self.env.BUDGET.get(self.env.BUDGET.idFromName("family-budget-v1")).fetch(raw_http(req))
+        except Exception: return err(503,"worker_runtime_error","服务不可用")
 class FamilyAI(DurableObject):
     async def fetch(self,req):
         try:
             c=config(self.env); p=route(req)
             if p not in ROUTES|DEVICE_ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
             if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
-            token=token_from_header(req.headers.get("authorization",""))
+            token=token_from_header(header(req,"authorization"))
             if not token: return err(401,"unauthorized","认证失败")
             registry=DeviceRegistry(self.ctx.storage)
             owner=auth(req,c)
@@ -77,7 +84,7 @@ class FamilyAI(DurableObject):
                 if p in ("/v1/device/approve","/v1/device/revoke"):
                     if not owner: return err(401,"unauthorized","认证失败")
                     try:
-                        body=load_json(await limited_body(req.body,1024))
+                        body=load_json(await limited_body(raw_http(req).body,1024))
                         identity=body.get("device_id")
                         if not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{64}",identity): raise ValueError()
                     except Exception: return err(400,"invalid_device","设备编号无效")
@@ -89,11 +96,11 @@ class FamilyAI(DurableObject):
                 return respond(200,{"status":state,"device_id":identity})
             if not owner and registry.status(device_id(token))!="active":
                 return err(401,"unauthorized","设备尚未授权")
-            if req.headers.get("content-type","").split(";")[0].strip().lower()!="application/json": return err(400,"invalid_content_type","需要JSON")
-            if req.headers.get("content-encoding","identity").lower() not in ("","identity"): return err(400,"unsupported_encoding","不支持压缩请求")
-            length=req.headers.get("content-length")
+            if header(req,"content-type").split(";")[0].strip().lower()!="application/json": return err(400,"invalid_content_type","需要JSON")
+            if header(req,"content-encoding","identity").lower() not in ("","identity"): return err(400,"unsupported_encoding","不支持压缩请求")
+            length=header(req,"content-length",None)
             if length is not None and (not length.isdigit() or int(length)>c.max_body_bytes): return err(413,"body_too_large","请求过大")
-            try: raw=await limited_body(req.body,c.max_body_bytes)
+            try: raw=await limited_body(raw_http(req).body,c.max_body_bytes)
             except ContractError: return err(413,"body_too_large","请求过大")
             return respond(*await process(raw,p.endswith("catalog"),c,Budget(c,self.ctx.storage),upstream))
-        except Exception: return err(503,"service_unavailable","服务不可用")
+        except Exception: return err(503,"durable_runtime_error","服务不可用")

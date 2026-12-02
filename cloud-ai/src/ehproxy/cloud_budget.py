@@ -2,6 +2,9 @@
 import time
 from datetime import datetime,timedelta,timezone
 from decimal import Decimal,ROUND_CEILING
+def row_value(row,key):
+    # Native test SQLite returns dict; production SQL returns a JS object.
+    return row[key] if isinstance(row,dict) else getattr(row,key)
 class LimitError(Exception):
     def __init__(self,code,status): self.code,self.status=code,status
 class Budget:
@@ -16,7 +19,7 @@ class Budget:
     def micros(v): return int((Decimal(str(v))*1000000).to_integral_value(rounding=ROUND_CEILING))
     def cost(self,i,o):
         return int((Decimal(i)*Decimal(str(self.cfg.input_price_cny_per_mtok))+Decimal(o)*Decimal(str(self.cfg.output_price_cny_per_mtok))).to_integral_value(rounding=ROUND_CEILING))
-    def count(self,query,*args): return int(self.sql.exec(query,*args).one()["n"])
+    def count(self,query,*args): return int(row_value(self.sql.exec(query,*args).one(),"n"))
     async def reserve(self,rid,i,o):
         now=self.clock()
         local=datetime.fromtimestamp(now,timezone(timedelta(hours=8)))
