@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,12 +67,12 @@ fun EntryScreen(
     )
     val ui by vm.ui.collectAsState()
 
-    BackHandler { vm.flushThen(onBack) }
+    BackHandler(enabled = ui.loading) { onBack() }
 
     // 切到后台前也先落库（比如接电话、切应用后被系统回收）。
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.flushThen { } }
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.flushOnStop() }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
@@ -115,6 +116,8 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
     val scope = rememberCoroutineScope()
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     var discardOpen by rememberSaveable { mutableStateOf(false) }
+    var leaveOpen by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
 
     fun push() = vm.onFormChanged(
         DraftInput(
@@ -143,8 +146,13 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             }
         }
     }
-    val locked = imageBusy || ui.confirming || ui.analyzing
-    BackHandler(enabled = locked) { }
+    val locked = imageBusy || ui.confirming || ui.analyzing || ui.leaving
+    fun requestBack() {
+        focus.clearFocus()
+        if (locked) return
+        if (vm.hasDraftOrInput()) leaveOpen = true else vm.flushThen(onBack)
+    }
+    BackHandler { requestBack() }
     val tree = container.knowledgeTree
     val nodeText = nodeId?.let { id -> tree.path(id).joinToString(" › ") { it.name }.ifEmpty { null } }
     val canConfirm = ui.status == QuestionStatus.NEED_CONFIRM && ui.saveState == SaveState.Saved && !locked
@@ -158,9 +166,10 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.flushThen(onBack) }, enabled = !locked, modifier = Modifier.testTag("entry_back")) { Text("‹ 返回") }
-            Text("录入错题", style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { requestBack() }, enabled = !locked, modifier = Modifier.testTag("entry_back")) { Text("‹ 返回") }
+            Text("录入数学错题", style = MaterialTheme.typography.titleLarge)
         }
+        if (ui.leaving) Text("正在处理草稿，请稍候…", modifier = Modifier.testTag("entry_leaving"))
         Text(
             "支持拍照、相册与手工录入；原始作答与学生干净图分开保存。只有家长核对脱敏副本并主动发送时才调用AI。",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -277,14 +286,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             )
         }
         ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("entry_message")) }
-        if (ui.leaveBlocked) {
-            Text(
-                "草稿还没有保存成功，现在离开会丢失刚才的修改。",
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag("entry_leave_blocked"),
-            )
-            TextButton(onClick = onBack, modifier = Modifier.testTag("entry_leave_unsaved")) { Text("不保存，直接离开") }
-        }
+        // Save failures are surfaced in the return dialog, not hidden at the bottom of the form.
 
         Button(
             onClick = { vm.confirm() }, enabled = canConfirm,
@@ -324,6 +326,22 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             selectedId = nodeId,
             onSelect = { nodeId = it; pickerOpen = false; push() },
             onDismiss = { pickerOpen = false },
+        )
+    }
+    if (leaveOpen || ui.leaveBlocked) {
+        AlertDialog(
+            onDismissRequest = { if (!ui.leaving) { leaveOpen = false; vm.clearLeaveBlocked() } },
+            title = { Text(if (ui.leaveBlocked) "草稿操作未完成" else "退出录入？") },
+            text = {
+                Column {
+                    Text(if (ui.leaveBlocked) (ui.message ?: "草稿保存失败，请重试。") else "可以保留草稿，下次继续录入；也可以放弃这份草稿。")
+                    TextButton(enabled = !ui.leaving, onClick = { leaveOpen = false; vm.clearLeaveBlocked(); discardOpen = true },
+                        modifier = Modifier.testTag("entry_leave_discard")) { Text("放弃草稿") }
+                }
+            },
+            confirmButton = { TextButton(enabled = !ui.leaving, onClick = { leaveOpen = false; vm.flushThen(onBack) },
+                modifier = Modifier.testTag("entry_leave_save")) { Text(if (ui.leaveBlocked) "重试保存并返回" else "保留草稿并返回") } },
+            dismissButton = { TextButton(enabled = !ui.leaving, onClick = { leaveOpen = false; vm.clearLeaveBlocked() }) { Text("继续编辑") } },
         )
     }
     if (discardOpen) {

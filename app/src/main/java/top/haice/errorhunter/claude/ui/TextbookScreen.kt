@@ -50,7 +50,7 @@ fun TextbookScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit){
     }
     BackHandler(enabled=busy||reader!=null){if(!busy)reader=null}
     val reading=reader
-    if(reading!=null){TextbookReader(container,reading,reading.lastPage,true){reader=null;reload++};return}
+    if(reading!=null){TextbookReader(container,reading,reading.lastPage,true,onImport={reader=null;importer.launch(arrayOf("application/pdf"))}){reader=null;reload++};return}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         TextButton(onClick=onBack,enabled=!busy){Text("‹ 返回")}
         Text("我的教材",style=MaterialTheme.typography.titleLarge)
@@ -62,9 +62,10 @@ fun TextbookScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit){
             SectionCard(title=book.title){
                 Text("${book.publisher} · ${book.edition}")
                 if(book.isbn.isNotBlank())Text("ISBN ${book.isbn}")
-                Text("${book.pageCount} 页 · "+if(book.archived)"已归档" else if(exists)"已导入" else "PDF缺失，目录仍可用")
+                Text("${book.pageCount} 页 · "+if(book.archived)"已归档" else if(exists)"已导入" else "PDF尚未导入 · 预置目录可用")
                 if(book.id==current)Text("本学期当前教材")
-                Button(enabled=!busy&&!book.archived,onClick={reader=book}){Text(if(exists)"阅读及映射" else "查看目录及映射")}
+                Button(enabled=!busy&&!book.archived,onClick={reader=book},modifier=Modifier.testTag("textbook_open_directory")){Text(if(exists)"阅读及映射" else "查看目录及映射")}
+                if(!exists&&!book.archived) OutlinedButton(enabled=!busy,onClick={importer.launch(arrayOf("application/pdf"))}){Text("导入此版本PDF")}
                 TextButton(enabled=!busy&&!book.archived,onClick={run{repo.select(child.id,book.id);reload++;message="已设置当前教材"}}){Text("设为本册当前教材")}
                 TextButton(enabled=!busy&&exists,onClick={delete=book}){Text("删除本地PDF（保留目录）")}
                 TextButton(enabled=!busy,onClick={run{repo.archive(book.id,!book.archived);reload++}}){Text(if(book.archived)"取消归档" else "归档")}
@@ -103,9 +104,10 @@ fun TextbookScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit){
 }
 
 @Composable
-fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable:Boolean,onClose:()->Unit){
+fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable:Boolean,onImport:(()->Unit)?=null,onClose:()->Unit){
     val repo=container.textbooks
     val scope=rememberCoroutineScope()
+    val hasPdf=repo.present(book)
     var page by remember(book.id,start){mutableIntStateOf(start.coerceIn(0,book.pageCount-1))}
     var chapters by remember{mutableStateOf(emptyList<TextbookChapterEntity>())}
     var links by remember{mutableStateOf(emptyList<TextbookMappingEntity>())}
@@ -132,12 +134,18 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
         bitmap=null;scale=1f;x=0f;y=0f;message=""
         if(repo.present(book))try{bitmap=repo.render(book.id,page);repo.rememberPage(book.id,page)}
         catch(e:CancellationException){throw e}catch(e:Exception){message=e.message?:"教材无法阅读"}
-        else message="PDF缺失，请家长重新导入同一教材。"
+        else message=""
     }
     BackHandler{if(!mappingBusy)onClose()}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         TextButton(onClick=onClose,enabled=!mappingBusy){Text("‹ 返回")}
         Text(book.title,style=MaterialTheme.typography.titleLarge)
+        if(!hasPdf) SectionCard(title="尚未导入教材PDF") {
+            Text("目录和映射已预置，可以直接查看。导入对应版本的PDF后才能阅读正文。",modifier=Modifier.testTag("textbook_no_pdf"))
+            if(editable && onImport!=null) Button(onClick=onImport,enabled=!mappingBusy,modifier=Modifier.testTag("textbook_reader_import")){Text("导入教材PDF")}
+            else Text("请家长在我的教材中导入对应文件。")
+        }
+        if(hasPdf) {
         Text("PDF 第 ${page+1} / ${book.pageCount} 页"+(book.firstBodyIndex?.let{if(page>=it)" · 印刷 P${page-it+1}" else ""}?:""))
         Row{
             TextButton(enabled=page>0,onClick={page--}){Text("上一页")}
@@ -159,23 +167,25 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
                 Image(b.asImageBitmap(),"教材第${page+1}页",Modifier.fillMaxWidth().graphicsLayer{scaleX=scale;scaleY=scale;translationX=x;translationY=y})
             }
         }
+        }
         if(message.isNotBlank())Text(message)
         SectionCard(title="目录"){
             if(chapters.isEmpty())Text("此版本暂无已确认目录，可按PDF页码阅读。")
             chapters.forEach{c->
                 Row {
-                    TextButton(enabled=c.startIndex!=null,onClick={c.startIndex?.let{page=it}},modifier=Modifier.weight(1f)){Text(c.title+" · "+(c.printedStart?.let{"P$it"}?:c.startIndex?.let{"PDF ${it+1}"}?:"待核对"))}
-                    if(editable){
+                    TextButton(enabled=hasPdf&&c.startIndex!=null,onClick={c.startIndex?.let{page=it}},modifier=Modifier.weight(1f)){Text(c.title+" · "+(c.printedStart?.let{"P$it"}?:c.startIndex?.let{"PDF ${it+1}"}?:"待核对"))}
+                    if(editable&&hasPdf){
                         TextButton(enabled=!mappingBusy,onClick={chapterEdit=c;chapterDialog=true}){Text("编辑")}
                         TextButton(enabled=!mappingBusy,onClick={chapterDelete=c}){Text("移除")}
                     }
                 }
             }
-            if(editable)OutlinedButton(enabled=!mappingBusy,onClick={chapterEdit=null;chapterDialog=true}){Text("新增目录")}
+            if(editable&&hasPdf)OutlinedButton(enabled=!mappingBusy,onClick={chapterEdit=null;chapterDialog=true}){Text("新增目录")}
 
         }
         if(editable && book.seedRevision==0 && repo.present(book)) CatalogPanel(container,book,page){refresh++}
         if(editable)SectionCard(title="知识点页码关联"){
+            if(hasPdf){
             Text("选择标准知识点，关联当前PDF页或连续页范围。不会修改错题知识点ID。")
             Button(onClick={picker=true},enabled=!mappingBusy){Text(node?.let{container.knowledgeTree.path(it).lastOrNull()?.name}?:"选择知识点")}
             OutlinedTextField(end,{end=it},label={Text("结束PDF页（空=当前页）")},singleLine=true)
@@ -185,10 +195,11 @@ fun TextbookReader(container:AppContainer,book:TextbookEntity,start:Int,editable
                     refresh++;message="关联已保存"
                 }catch(e:CancellationException){throw e}catch(e:Exception){message=e.message?:"关联失败"}finally{mappingBusy=false}}
             }){Text("确认页码映射")}
+            } else Text("已确认映射可查看；导入相同版本PDF后才能编辑页码。")
             links.forEach{l->
                 val name=container.knowledgeTree.path(l.nodeId).lastOrNull()?.name?:l.nodeId
-                Row{TextButton(onClick={page=l.startIndex},modifier=Modifier.weight(1f)){Text("$name · PDF ${l.startIndex+1}–${l.endIndex+1}")}
-                    TextButton(enabled=!mappingBusy,onClick={scope.launch{try{repo.removeMapping(book.id,l.id);refresh++}catch(e:CancellationException){throw e}catch(_:Exception){message="删除关联失败"}}}){Text("移除")}}
+                Row{TextButton(enabled=hasPdf,onClick={page=l.startIndex},modifier=Modifier.weight(1f)){Text("$name · PDF ${l.startIndex+1}–${l.endIndex+1}")}
+                    if(hasPdf) TextButton(enabled=!mappingBusy,onClick={scope.launch{try{repo.removeMapping(book.id,l.id);refresh++}catch(e:CancellationException){throw e}catch(_:Exception){message="删除关联失败"}}}){Text("移除")}}
             }
         }
     }

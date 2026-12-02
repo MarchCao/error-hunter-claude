@@ -44,6 +44,8 @@ fun HomeScreen(
     ) {
         Text("你好，${child.nickname}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("home_greeting"))
 
+        Text("数学 · 五年级${if (child.term == 1) "上册" else "下册"} · 苏教版知识体系", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("home_subject"))
+
         SectionCard(title = "录入错题") {
             Text("拍照或相册保存原始作答，手工输入题目和答案，也可导入独立干净题图。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("home_add")) { Text("录入一道错题") }

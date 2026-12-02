@@ -8,6 +8,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -69,6 +71,32 @@ class ClosedLoopE2ETest {
     }
 
     @Test
+    fun blankBackDiscardAndMissingPdfDirectory() {
+        launch()
+        compose.createChildThroughUi()
+        compose.onNodeWithTag("home_subject").assertTextContains("数学",substring=true)
+        compose.openEntryFromHome()
+        compose.onNodeWithTag("entry_back").performScrollTo().performClick()
+        compose.waitForTag("home_greeting")
+        assertEquals(0,count("SELECT COUNT(*) FROM question"))
+        compose.openEntryFromHome()
+        compose.onNodeWithTag("entry_stem").performTextInput("合成草稿")
+        closeSoftKeyboard()
+        compose.onNodeWithTag("entry_back").performScrollTo().performClick()
+        compose.waitForTag("entry_leave_discard")
+        compose.onNodeWithTag("entry_leave_discard").performClick()
+        compose.waitForTag("entry_discard_confirm")
+        compose.onNodeWithTag("entry_discard_confirm").performClick()
+        compose.waitForTag("home_greeting")
+        assertEquals(0,count("SELECT COUNT(*) FROM question"))
+        compose.onNodeWithTag("home_textbooks").performScrollTo().performClick()
+        compose.waitForTag("textbook_open_directory")
+        compose.onNodeWithTag("textbook_open_directory").performScrollTo().performClick()
+        compose.waitForTag("textbook_no_pdf")
+        compose.onNodeWithTag("textbook_reader_import").assertExists()
+    }
+
+    @Test
     fun fullClosedLoopThroughTheUi() {
         val tree = KnowledgeAssets.loadMathGrade5(app)
         launch()
@@ -86,7 +114,10 @@ class ClosedLoopE2ETest {
         assertEquals(1, count("SELECT COUNT(*) FROM question WHERE status = 'DRAFT'"))
 
         // 3 草稿可找回：返回首页 → 草稿列表里有它 → 点进去文字还在
+        closeSoftKeyboard()
         compose.onNodeWithTag("entry_back").performScrollTo().performClick()
+        compose.waitForTag("entry_leave_save")
+        compose.onNodeWithTag("entry_leave_save").performClick()
         compose.waitForTag("home_draft_row")
         compose.onAllNodesWithTag("home_draft_row").assertCountEquals(1)
         compose.onNodeWithTag("home_draft_row").assertTextContains(STEM, substring = true)

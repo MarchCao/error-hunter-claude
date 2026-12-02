@@ -44,6 +44,7 @@ data class EntryUiState(
     val discarded: Boolean = false,
     /** 离开前保存失败：不能直接退出（会丢修改），界面提示并给出明确的“不保存离开”选项。 */
     val leaveBlocked: Boolean = false,
+    val leaving: Boolean = false,
 )
 
 /**
@@ -88,7 +89,7 @@ class EntryViewModel(
     }
 
     fun onFormChanged(form: DraftInput) {
-        if (_ui.value.analyzing || _ui.value.confirming || _ui.value.discarded || _ui.value.confirmedId != null) return
+        if (_ui.value.leaving || _ui.value.analyzing || _ui.value.confirming || _ui.value.discarded || _ui.value.confirmedId != null) return
         latest = form
         _ui.update { it.copy(saveState = SaveState.Saving, message = null, leaveBlocked = false) }
         pending?.cancel()
@@ -99,12 +100,29 @@ class EntryViewModel(
     }
 
     /** 离开页面（返回/切后台）前调用：先落库，**成功**才执行 [onDone]；失败则留在页面并提示。 */
-    fun flushThen(onDone: () -> Unit) {
-        if (_ui.value.analyzing || _ui.value.confirming) return
+    fun hasDraftOrInput(): Boolean = _ui.value.draftId != null || !latest.isBlank
+
+    fun flushOnStop() {
+        if (_ui.value.loading || _ui.value.leaving || _ui.value.analyzing || _ui.value.confirming) return
         viewModelScope.launch {
             pending?.cancel()
-            val ok = _ui.value.loading || flush()
-            if (ok) onDone() else _ui.update { it.copy(leaveBlocked = true) }
+            withContext(NonCancellable) { flush() }
+        }
+    }
+
+    fun clearLeaveBlocked() { _ui.update { it.copy(leaveBlocked = false) } }
+
+    fun flushThen(onDone: () -> Unit) {
+        if (_ui.value.leaving || _ui.value.analyzing || _ui.value.confirming) return
+        _ui.update { it.copy(leaving = true, leaveBlocked = false) }
+        viewModelScope.launch {
+            try {
+                pending?.cancel()
+                val ok = _ui.value.loading || withContext(NonCancellable) { flush() }
+                if (ok) onDone() else _ui.update { it.copy(leaveBlocked = true) }
+            } finally {
+                _ui.update { it.copy(leaving = false) }
+            }
         }
     }
 
@@ -235,19 +253,24 @@ class EntryViewModel(
     }
 
     fun discard() {
-        if (_ui.value.analyzing || _ui.value.confirming) return
-        val id = _ui.value.draftId ?: run {
-            _ui.update { it.copy(discarded = true) }
-            return
-        }
+        if (_ui.value.leaving || _ui.value.analyzing || _ui.value.confirming) return
+        _ui.update { it.copy(leaving = true, leaveBlocked = false) }
         viewModelScope.launch {
-            pending?.cancel()
-            mutex.withLock {
-                val ok = repo.discardDraft(id)
-                _ui.update {
-                    if (ok) it.copy(discarded = true) else it.copy(message = "这道题已经入库，不能放弃。")
+            try {
+                pending?.cancel()
+                // Read draftId only after any in-flight write completes.
+                withContext(NonCancellable) {
+                    mutex.withLock {
+                        val id = _ui.value.draftId
+                        val ok = id == null || repo.discardDraft(id)
+                        _ui.update {
+                            if (ok) it.copy(discarded = true) else it.copy(message = "这道题已经入库，不能放弃。", leaveBlocked = true)
+                        }
+                    }
                 }
-            }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _ui.update { it.copy(message = "放弃草稿失败，请重试。", leaveBlocked = true) } }
+            finally { _ui.update { it.copy(leaving = false) } }
         }
     }
 

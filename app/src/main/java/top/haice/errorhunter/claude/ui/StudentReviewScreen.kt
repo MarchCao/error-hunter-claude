@@ -48,7 +48,7 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            Text("我的练习",style=MaterialTheme.typography.headlineSmall)
+            Text("数学练习",style=MaterialTheme.typography.headlineSmall)
             TextButton(onClick=onParent,enabled=!busy,modifier=Modifier.testTag("student_parent")){Text("家长模式")}
         }
         val current=active
