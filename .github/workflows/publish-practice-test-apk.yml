@@ -1,4 +1,4 @@
-name: Publish verified C2 device test APK (one-time)
+name: Publish verified family AI test APK (one-time)
 on:
   push:
     branches: [website/practice]
@@ -21,7 +21,7 @@ jobs:
         with:
           name: apk-and-reports
           repository: MarchCao/error-hunter-claude
-          run-id: '46795530572'
+          run-id: '46801326817'
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/verified-build
       - name: Verify and publish atomically
@@ -36,6 +36,6 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add website/practice/public/index.html website/practice/public/_headers website/practice/public/test-download/ website/practice/check_site.py
-          git commit -m "Publish verified C2 test APK on Practice (manual proxy configuration)"
+          git commit -m "Publish verified family AI test APK on Practice"
           git push origin HEAD:refs/heads/website/practice
           git rev-parse HEAD
