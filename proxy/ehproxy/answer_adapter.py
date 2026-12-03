@@ -76,7 +76,7 @@ def adapt_analysis(result, allowed_ids=None):
                 out["knowledge_candidates"] = kept
                 warnings.append("AI辅助知识点候选已按白名单整理，请家长核对")
         confidence = out.get("confidence")
-        if type(confidence) in (float, int) and math.isfinite(confidence) and not 0 <= confidence <= 1:
+        if (type(confidence) is int or (type(confidence) is float and math.isfinite(confidence))) and not 0 <= confidence <= 1:
             out["confidence"] = None
             warnings.append("AI置信度范围异常，未采用；请人工核对")
     out["warnings"] = warnings
