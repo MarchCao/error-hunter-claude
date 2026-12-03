@@ -164,6 +164,48 @@ class AiDeviceTest {
     }
 
     @Test
+    fun exactImageRetryAfter422RequiresExplicitApprovalAcrossClientInstances() = runBlocking {
+        val name = "synthetic-dispatch-" + UUID.randomUUID()
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        val server = MockWebServer()
+        server.start()
+        var clock = 1_000_000L
+        try {
+            val settings = ProxySettings(server.url("/").toString().replace("localhost","127.0.0.1"),"synthetic-token-123456")
+            val tree = KnowledgeAssets.loadMathGrade5(context)
+            val first = RecentAnalysisGuard(prefs) { clock }
+            val image = byteArrayOf(1,2,3,4)
+            val health = """{"status":"ready","mock_mode":false,"key_configured":true,"real_analysis_enabled":true,"pricing_confirmed":true,"model":"qwen3-vl-plus"}"""
+            server.enqueue(MockResponse().setBody(health))
+            server.enqueue(MockResponse().setResponseCode(422).setBody("""{"error":{"code":"invalid_analysis","validation_rule":"bad_type"}}"""))
+            assertTrue(runCatching { AnalysisClient(first).analyze(settings,UUID.randomUUID().toString(),tree,listOf(image)) }.isFailure)
+            assertEquals(2,server.requestCount)
+            val restarted = RecentAnalysisGuard(context.getSharedPreferences(name,Context.MODE_PRIVATE)) { clock }
+            assertTrue(restarted.wasRecentlySent(listOf(image)))
+            assertFalse(restarted.wasRecentlySent(listOf(byteArrayOf(1,2,3,5))))
+            server.enqueue(MockResponse().setBody(health))
+            val denied = runCatching { AnalysisClient(restarted).analyze(settings,UUID.randomUUID().toString(),tree,listOf(image)) }
+            assertTrue(denied.exceptionOrNull()!!.message!!.contains("本次未发送"))
+            assertEquals(3,server.requestCount) // only a free health request, no second POST
+            val rid = UUID.randomUUID().toString()
+            server.enqueue(MockResponse().setBody(health))
+            server.enqueue(MockResponse().setBody(response(rid)))
+            assertEquals("9",AnalysisClient(restarted).analyze(settings,rid,tree,listOf(image),true).envelope.analysis.correctAnswer)
+            assertEquals(5,server.requestCount)
+            clock += 600_000L
+            assertFalse(restarted.wasRecentlySent(listOf(image)))
+            // Same bytes with different image boundaries/order are different payloads.
+            val a=byteArrayOf(10); val b=byteArrayOf(20)
+            restarted.claim(listOf(a,b),false)
+            assertFalse(restarted.wasRecentlySent(listOf(b,a)))
+            assertFalse(restarted.wasRecentlySent(listOf(a+b)))
+            // A rollback of the device clock must not silently authorize retry.
+            clock -= 1_000L
+            assertTrue(restarted.wasRecentlySent(listOf(a,b)))
+        } finally { prefs.edit().clear().commit(); server.shutdown() }
+    }
+
+    @Test
     fun migrationFromV1PreservesExistingChildAndCreatesAnalysisTable() = runBlocking {
         val name = "migration-v1-${UUID.randomUUID()}.db"
         val dbFile = context.getDatabasePath(name)
