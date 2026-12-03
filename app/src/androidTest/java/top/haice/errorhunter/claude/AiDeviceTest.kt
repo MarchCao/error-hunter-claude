@@ -59,6 +59,14 @@ class AiDeviceTest {
             assertEquals("real", updated.analysis!!.source)
             assertEquals(QuestionStatus.NEED_CONFIRM, updated.status)
             assertEquals("另一道题", repo.loadDraft(other.questionId)!!.input.stemText)
+            val formatOnly = form.copy(stemText = "计算:3.6÷0.4")
+            val formatDraft = repo.saveDraft(child.id, null, formatOnly) as DraftSaveResult.Saved
+            val formatTicket = repo.beginAnalysis(child.id, formatDraft.questionId, listOf(path), nodes)
+            val formatResult = repo.completeAnalysis(formatTicket, response(formatTicket.requestId))
+            assertEquals(formatOnly.stemText, formatResult.input.stemText)
+            assertEquals("9", formatResult.input.correctAnswer)
+            assertEquals("0.9", formatResult.input.childAnswer)
+            assertEquals("M_DEC_DIV_02", formatResult.input.primaryNodeId)
             val manual = form.copy(stemText = "另一道题", correctAnswer = "42", childAnswer = "41",
                 primaryNodeId = "M_DEC_DIV_02", note = "家长记录")
             repo.saveDraft(child.id, other.questionId, manual)

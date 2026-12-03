@@ -152,4 +152,16 @@ class QuestionRulesTest {
         assertEquals(1, DuplicateDetector.find(childA, "imgSame", "h").size)
         assertEquals(0, DuplicateDetector.find(childB, "imgSame", "h").size)
     }
+    @Test
+    fun aiStemEquivalenceOnlyNormalizesSafeFormatting() {
+        assertTrue(StemNormalizer.equivalentForAnalysis("3.5 × 2", "３．５×２"))
+        assertTrue(StemNormalizer.equivalentForAnalysis("计算：3.6 ÷ 0.4", "计算:3.6÷0.4"))
+        assertFalse(StemNormalizer.equivalentForAnalysis("3 5+2", "35+2"))
+        assertFalse(StemNormalizer.equivalentForAnalysis("3²+2", "32+2"))
+        assertFalse(StemNormalizer.equivalentForAnalysis("3.5×2", "35×2"))
+        assertFalse(StemNormalizer.equivalentForAnalysis("3m", "3M"))
+        assertFalse(StemNormalizer.equivalentForAnalysis("3-2", "3+2"))
+        assertFalse(StemNormalizer.equivalentForAnalysis("3+2\n4+5", "3+24+5"))
+    }
+
 }

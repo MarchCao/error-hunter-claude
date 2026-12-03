@@ -359,7 +359,9 @@ class ErrorRepository(
         val suggestedNote = a.observedError?.trim()?.ifEmpty { null }
         fun conflicts(existing: String?, suggested: String?): Boolean =
             !existing.isNullOrBlank() && !suggested.isNullOrBlank() && existing.trim() != suggested.trim()
-        val conflict = conflicts(q.stemText, suggestedStem) ||
+        val stemConflict = q.stemText.isNotBlank() && suggestedStem.isNotBlank() &&
+            !StemNormalizer.equivalentForAnalysis(q.stemText, suggestedStem)
+        val conflict = stemConflict ||
             conflicts(q.correctAnswer, suggestedAnswer) ||
             conflicts(attempt.originalAnswer, suggestedChildAnswer) ||
             conflicts(q.primaryNodeId, node?.id) ||

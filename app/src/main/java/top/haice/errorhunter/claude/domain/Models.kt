@@ -109,6 +109,28 @@ object StemNormalizer {
         return sb.toString()
     }
 
+    /**
+     * Narrower than deduplication normalization: preserve case, line breaks,
+     * superscripts and whitespace between digits. Only normalize full-width
+     * ASCII and horizontal spacing immediately adjacent to math operators.
+     */
+    fun equivalentForAnalysis(left: String, right: String): Boolean {
+        fun canonical(raw: String): String {
+            val ascii = buildString {
+                raw.forEach { c ->
+                    append(when {
+                        c in '\uFF01'..'\uFF5E' -> (c.code - 0xFEE0).toChar()
+                        c == '\u2212' -> '-'
+                        else -> c
+                    })
+                }
+            }
+            return ascii.trim().replace(
+                Regex("[ \\t\\u00A0\\u3000]*([+×÷*/=()-])[ \\t\\u00A0\\u3000]*"), "$1")
+        }
+        return canonical(left) == canonical(right)
+    }
+
     /** 规范化为空（没有题干）时返回 null：不能用空串去判重。 */
     fun textHash(raw: String?): String? {
         val n = normalize(raw ?: return null)
