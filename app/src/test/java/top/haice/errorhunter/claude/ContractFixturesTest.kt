@@ -43,7 +43,8 @@ class ContractFixturesTest {
     @Test
     fun everyFixtureBehavesAsDeclared() {
         val names = fixtureNames()
-        assertTrue("fixtures 数量不应为 0", names.size >= 40)
+        assertEquals("42 个已登记的契约样例", 42, names.size)
+        assertEquals("样例名称不能重复", names.size, names.distinct().size)
         var accepted = 0
         var rejected = 0
         for (n in names) {
@@ -61,7 +62,7 @@ class ContractFixturesTest {
                 else -> fail("$n 的 expect 非法")
             }
         }
-        assertEquals(12, accepted)
+        assertEquals(13, accepted)
         assertEquals(29, rejected)
     }
 

@@ -184,7 +184,7 @@ class ClosedLoopE2ETest {
         val server = okhttp3.mockwebserver.MockWebServer()
         server.start()
         val settings = app.container.proxySettings
-        val oldSettings = runCatching { settings.load() }.getOrNull()
+        val oldSettings = kotlinx.coroutines.runBlocking { settings.load() }
         val file = java.io.File.createTempFile("synthetic-entry", ".jpg", app.cacheDir)
         var evidence: String? = null
         var draft: String? = null
