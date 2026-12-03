@@ -40,9 +40,11 @@ internal fun UploadReviewDialog(
     onDismiss: () -> Unit,
     onSend: (List<String>, List<ByteArray>, Boolean) -> Unit,
     recentCheck: suspend (List<ByteArray>) -> Boolean = { false },
+    pageMode:Boolean=false,
+    initialRotation:Int=0,
 ) {
     require(paths.size in 1..2 && paths.distinct().size == paths.size)
-    var crops by remember(paths) { mutableStateOf(paths.associateWith { UploadCrop() }) }
+    var crops by remember(paths) { mutableStateOf(paths.associateWith { UploadCrop(rotation=initialRotation) }) }
     var prepared by remember(paths) { mutableStateOf<Map<String, PreparedUpload>>(emptyMap()) }
     var reviewed by remember(paths) { mutableStateOf<Map<String, PreparedUpload>>(emptyMap()) }
     var index by remember(paths) { mutableIntStateOf(0) }
@@ -144,7 +146,7 @@ internal fun UploadReviewDialog(
                     Text("核对上传图片", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Text("${index + 1}/${paths.size}")
                 }
-                Text("只发送本页实际 JPEG 副本。请放大检查姓名、学校等画面信息，必要时裁剪。一次分析一道题。")
+                Text(if(pageMode)"只发送核对后的整页 JPEG，最多识别6个候选错题。请放大检查并裁掉姓名、学校等个人信息。可能收费，不会自动重试。" else "只发送本页实际 JPEG 副本。请放大检查姓名、学校等画面信息，必要时裁剪。一次分析一道题。")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     paths.forEachIndexed { i, p ->
                         FilterChip(selected = index == i, enabled = !dragging && !submitted,

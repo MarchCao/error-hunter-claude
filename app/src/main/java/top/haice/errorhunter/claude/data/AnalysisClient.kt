@@ -151,6 +151,16 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
         val providerMs = (ms as? Number)?.toDouble()?.takeIf { it.isFinite() && it in 0.0..300000.0 && it % 1.0 == 0.0 }?.toLong()
         return Result(envelope, reply.body, android.os.SystemClock.elapsedRealtime() - started, providerMs)
     }
+    /** Non-billable capability check; no credentials, image or request body sent. */
+    internal suspend fun pageAvailable(settings:ProxySettings):Boolean {
+        val base=ProxyAddress.normalize(settings.baseUrl,top.haice.errorhunter.claude.BuildConfig.DEBUG)
+        val h=request(Request.Builder().url("$base/health").build())
+        if(h.code!=200)return false
+        val o=JSONObject(h.body)
+        return o.optString("status")=="ready"&&o.opt("mock_mode")==false&&o.opt("key_configured")==true&&
+            o.opt("real_analysis_enabled")==true&&o.opt("pricing_confirmed")==true&&o.opt("page_analysis_enabled")==true
+    }
+
     /** Experimental transport. Caller must provide the exact reviewed JPEG, after
      * explicit parental consent. Not wired to a UI action until review is complete.
      */

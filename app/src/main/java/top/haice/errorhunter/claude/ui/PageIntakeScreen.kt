@@ -26,6 +26,8 @@ import kotlinx.coroutines.withContext
 import top.haice.errorhunter.claude.AppContainer
 import top.haice.errorhunter.claude.data.EvidenceStore
 import top.haice.errorhunter.claude.data.UploadCrop
+import top.haice.errorhunter.claude.data.PreparedPageIntake
+import java.util.UUID
 import top.haice.errorhunter.claude.data.local.ChildEntity
 
 /** Local intake only. The selected regions are derivative evidence, not clean student sheets.
@@ -47,6 +49,18 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var leave by remember{mutableStateOf(false)}
+    var uploadPage by remember{mutableStateOf(false)}
+    var result by remember(child.id){mutableStateOf<PreparedPageIntake?>(null)}
+    var pageEnabled by remember{mutableStateOf(false)}
+    var checkDone by remember{mutableStateOf(false)}
+    LaunchedEffect(container,page) {
+        if(page!=null) {
+            try { val settings=container.proxySettings.load();pageEnabled=settings!=null&&container.analysisClient.pageAvailable(settings) }
+            catch(e:CancellationException){throw e}
+            catch(_:Exception){pageEnabled=false}
+            finally{checkDone=true}
+        }
+    }
     fun back() {
         if(!busy) { if(crops.isEmpty())onBack() else leave=true }
     }
@@ -65,12 +79,34 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
             }
         }
     }
+    val candidateBatch=result
+    if(candidateBatch!=null) {
+        BackHandler { if(!busy)leave=true }
+        PageCandidateReview(candidateBatch,busy,message,onCancel={leave=true},onSave={selected->
+            busy=true;message=""
+            scope.launch {
+                try {
+                    val saved=container.repository.createPageCandidateDrafts(child.id,candidateBatch,selected)
+                    result=null
+                    onSaved(saved.questionIds.size,saved.duplicates)
+                }catch(e:CancellationException){throw e}
+                catch(_:OutOfMemoryError){message="内存不足，候选结果仍保留，请减少选题"}
+                catch(_:Exception){message="草稿保存失败，候选结果保留；可重试保存，不会再次调用AI"}
+                finally{busy=false}
+            }
+        })
+        if(leave)AlertDialog(onDismissRequest={leave=false},title={Text("放弃未保存的AI候选？")},
+            text={Text("本次识别可能已经计费，放弃后不会自动重试。")},
+            confirmButton={TextButton(onClick={result=null;leave=false;message=""}){Text("放弃候选")}},
+            dismissButton={TextButton(onClick={leave=false}){Text("继续核对")}})
+        return
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             TextButton(enabled=!busy,onClick={back()}){Text("返回")}
             Text("整页试卷录入",style=MaterialTheme.typography.titleLarge)
         }
-        Text("从相册选择一张试卷，框出其中的错题。只将选中区域保存为家长草稿；相册原图不修改。尚未自动识别错题，不会调用AI。")
+        Text("从相册选择一张试卷，框出其中的错题。只将选中区域保存为家长草稿；相册原图不修改。手动框选及红笔定位不调用AI。整页AI仅在代理明确开放时可选使用。")
         OutlinedButton(enabled=!busy&&crops.isEmpty(),onClick={try{gallery.launch("image/*")}catch(_:Exception){message="无法打开相册"}},modifier=Modifier.fillMaxWidth().testTag("page_gallery")){
             Text(if(page==null)"选择整页照片" else "更换照片")
         }
@@ -82,6 +118,8 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
                 TextButton(enabled=!busy&&crops.isEmpty(),onClick={rotation=(rotation+90)%360;suggestions=emptyList()}){Text("旋转90°")}
             }
             if(crops.isEmpty()) Text("请先调整方向，再框选第一道题。")
+            if(pageEnabled&&crops.isEmpty()) OutlinedButton(enabled=!busy,onClick={uploadPage=true},modifier=Modifier.fillMaxWidth().testTag("page_ai_open")){Text("整页AI识别（可能收费）")}
+            else if(checkDone&&!pageEnabled)Text("整页AI暂未开放，可继续离线框选。",style=MaterialTheme.typography.bodySmall)
             TextButton(enabled=!busy&&crops.size<12,onClick={
                 busy=true;message=""
                 scope.launch {
@@ -142,6 +180,21 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
     }
     val index=editing
     val source=page
+    if(uploadPage&&source!=null) UploadReviewDialog(store,listOf(source),onDismiss={uploadPage=false},
+        recentCheck={container.recentAnalysis.wasRecentlySent(it)},pageMode=true,initialRotation=rotation,
+        onSend={_,copies,repeatApproved->
+            uploadPage=false;busy=true;message=""
+            scope.launch {
+                try {
+                    val settings=container.proxySettings.load()?:error("AI代理未配置")
+                    val response=container.analysisClient.analyzePage(settings,UUID.randomUUID().toString(),container.knowledgeTree,copies.single(),repeatApproved)
+                    result=PreparedPageIntake.prepare(response)
+                }catch(e:CancellationException){throw e}
+                catch(_:OutOfMemoryError){message="内存不足，整页请求可能已计费；可手动框选，不自动重试"}
+                catch(_:Exception){message="整页分析未完成，可能已计费；可手动框选，不自动重试"}
+                finally{busy=false}
+            }
+        })
     if(index!=null&&source!=null) {
         RectangleCropDialog(store,source,if(index<0)suggestedEdit?:UploadCrop(rotation=rotation) else crops[index],
             onDismiss={editing=null;suggestedEdit=null},onApply={c->
