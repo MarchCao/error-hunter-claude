@@ -77,14 +77,20 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
                 .header("Authorization","Bearer "+settings.token)
                 .post("{}".toRequestBody("application/json".toMediaType())).build())
             when(r.code){
-                200->when(runCatching{JSONObject(r.body).optString("status")}.getOrDefault("")){
-                    "active"->"设备授权正常"
-                    "pending"->"设备等待管理员批准"
-                    "missing"->"设备未登记或申请已过期，请联系管理员重新授权"
-                    "revoked"->"设备授权已撤销"
-                    else->"设备未确认授权"
+                200->{
+                    val body=runCatching{JSONObject(r.body)}.getOrNull()
+                    if(body==null||body.optString("device_id")!=FamilyActivationClient.fingerprint(settings.token))
+                        "设备身份响应不匹配，无法确认授权"
+                    else when(body.optString("status")){
+                        "active"->"设备授权正常"
+                        "pending"->"设备等待管理员批准"
+                        "missing"->"设备未登记或申请已过期，请联系管理员重新授权"
+                        "revoked"->"设备授权已撤销"
+                        else->"设备未确认授权"
+                    }
                 }
-                401,403->"设备令牌未通过鉴权"
+                401->"设备令牌未通过鉴权（HTTP 401）"
+                403->"设备状态请求被安全规则拒绝（HTTP 403）"
                 400->"设备状态不可确认（可能使用手工代理令牌）"
                 404->"线上代理未提供设备状态接口"
                 else->"设备状态检查失败（HTTP ${r.code}）"
@@ -175,6 +181,13 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
                 prefix + (rule?.let { "（$it）" } ?: "") +
                     (estimate?.let { "；估算费用 ¥" + String.format(java.util.Locale.ROOT, "%.4f", it) } ?: "") +
                     "；草稿已保留，请勿反复发送同一张图"
+            }
+            502 -> {
+                val err=runCatching{JSONObject(reply.body).optJSONObject("error")}.getOrNull()
+                val stage=err?.optString("stage")?.takeIf{it in setOf("fetch_failed","provider_http","response_read_failed","response_json_failed","upstream_wait","usage_parse","completion_parse")}
+                val status=err?.opt("provider_http_status") as? Number
+                "千问上游调用或响应处理失败（HTTP 502）"+(stage?.let{" · $it"}?:"")+
+                    (status?.toInt()?.takeIf{it in 100..599}?.let{" · 上游HTTP $it"}?:"")+"；可能已计费，不自动重试"
             }
             503 -> "代理尚未配置或预算存储不可用"
             504 -> "分析超时，可能已产生费用"
