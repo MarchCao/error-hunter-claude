@@ -1,0 +1,24 @@
+name: Verify live Practice C2 download
+on:
+  push:
+    branches: [website/practice]
+    paths: ['.github/workflows/verify-practice-download.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify homepage and download bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=error-hunter-claude-v0.2.0-c1-1cb02821-debug.apk
+          url=https://practice.haicechina.com
+          curl -fsSL --max-time 30 "$url/?v=1cb02821" -o "$RUNNER_TEMP/index.html"
+          grep -Fq "$name" "$RUNNER_TEMP/index.html"
+          curl -fsSL --max-time 90 "$url/test-download/$name" -o "$RUNNER_TEMP/public.apk"
+          actual=$(sha256sum "$RUNNER_TEMP/public.apk" | cut -d' ' -f1)
+          test "$actual" = 282b5db4c751801de0ee6fe53d798bff0890fee3936fc4ede52c588f6765e973
+          echo "PASS: public APK exact SHA-256 $actual"
