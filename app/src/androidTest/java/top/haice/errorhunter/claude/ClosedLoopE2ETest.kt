@@ -179,4 +179,59 @@ class ClosedLoopE2ETest {
             ),
         )
     }
+    @Test
+    fun importedOriginalEnablesAiEntryWithoutSeparatePreparationAndCancelSendsNothing() {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.start()
+        val settings = app.container.proxySettings
+        val oldSettings = runCatching { settings.load() }.getOrNull()
+        val file = java.io.File.createTempFile("synthetic-entry", ".jpg", app.cacheDir)
+        var evidence: String? = null
+        var draft: String? = null
+        try {
+            kotlinx.coroutines.runBlocking {
+                settings.save(server.url("/").toString().replace("localhost", "127.0.0.1"),
+                    "synthetic-upload-review-token", true)
+            }
+            launch()
+            compose.createChildThroughUi(semanticActivation = true)
+            val bitmap = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(android.graphics.Color.CYAN)
+                file.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it)) }
+            } finally { bitmap.recycle() }
+            kotlinx.coroutines.runBlocking {
+                val child = checkNotNull(app.container.database.errorDao().firstChild())
+                val p = app.container.originals.importFrom(android.net.Uri.fromFile(file))
+                evidence = p
+                val saved = app.container.repository.saveDraft(child.id, null,
+                    top.haice.errorhunter.claude.data.DraftInput(stemText = "合成上传验证", originalImagePaths = listOf(p)))
+                    as top.haice.errorhunter.claude.data.DraftSaveResult.Saved
+                draft = saved.questionId
+            }
+            compose.waitForTag("home_draft_row")
+            compose.onNodeWithTag("home_draft_row").performScrollTo().performClick()
+            compose.waitForTag("entry_stem")
+            compose.waitEnabled("entry_analyze")
+            compose.onNodeWithTag("entry_analyze").performScrollTo().performClick()
+            compose.waitEnabled("upload_consent")
+            compose.onNodeWithTag("upload_send").assertIsNotEnabled()
+            assertEquals(0, server.requestCount)
+            compose.onNodeWithTag("upload_cancel").performClick()
+            compose.waitEnabled("entry_analyze")
+            assertEquals(0, server.requestCount)
+        } finally {
+            scenario?.close()
+            scenario = null
+            kotlinx.coroutines.runBlocking {
+                draft?.let { app.container.repository.discardDraft(it) }
+                if (oldSettings != null) settings.save(oldSettings.baseUrl, oldSettings.token, true)
+                else settings.clear()
+            }
+            evidence?.let { app.container.originals.verifiedFile(it)?.delete() }
+            file.delete()
+            server.shutdown()
+        }
+    }
+
 }
