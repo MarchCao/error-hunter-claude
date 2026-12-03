@@ -59,6 +59,40 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
         })
     }
 
+    /** Diagnostic only: no images, no inference, no budget consumption. */
+    suspend fun checkConnection(settings:ProxySettings):String {
+        val base=ProxyAddress.normalize(settings.baseUrl,top.haice.errorhunter.claude.BuildConfig.DEBUG)
+        val healthReply=try { request(Request.Builder().url("$base/health").build()) }
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){return "无法连接代理，请检查手机网络、DNS或HTTPS证书（未发送图片、未调用AI）"}
+        if(healthReply.code!=200)return "代理健康检查失败（HTTP ${healthReply.code}），未调用AI"
+        val h=runCatching{JSONObject(healthReply.body)}.getOrNull()?:return "代理健康响应格式错误，未调用AI"
+        if(h.optString("status")!="ready"||h.opt("mock_mode")!=false||h.opt("key_configured")!=true||
+            h.opt("real_analysis_enabled")!=true||h.opt("pricing_confirmed")!=true)
+            return "代理可连接，但真实AI或计价配置未就绪"
+        val page=if(h.opt("page_analysis_enabled")==true)"整页AI已开放" else "整页AI暂未开放"
+        // The status route does not register a new device or call the vendor.
+        val auth=try {
+            val r=request(Request.Builder().url("$base/v1/device/status")
+                .header("Authorization","Bearer "+settings.token)
+                .post("{}".toRequestBody("application/json".toMediaType())).build())
+            when(r.code){
+                200->when(runCatching{JSONObject(r.body).optString("status")}.getOrDefault("")){
+                    "active"->"设备授权正常"
+                    "pending"->"设备等待管理员批准"
+                    "revoked"->"设备授权已撤销"
+                    else->"设备未确认授权"
+                }
+                401,403->"设备令牌未通过鉴权"
+                400->"设备状态不可确认（可能使用手工代理令牌）"
+                404->"线上代理未提供设备状态接口"
+                else->"设备状态检查失败（HTTP ${r.code}）"
+            }
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){"设备状态通信失败"}
+        return "代理可连接 · $auth · $page（未调用AI）"
+    }
+
     suspend fun catalog(settings: ProxySettings, requestId: String, tree: KnowledgeTree,
         book: top.haice.errorhunter.claude.data.local.TextbookEntity, pages: Map<Int,ByteArray>): CatalogResult {
         require(book.seedRevision==0 && pages.size in 1..2 && pages.keys.all{it in 0 until book.pageCount}
