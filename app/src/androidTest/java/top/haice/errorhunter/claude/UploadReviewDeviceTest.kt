@@ -194,4 +194,38 @@ class UploadReviewDeviceTest {
         compose.runOnIdle { assertEquals(1,calls) }
     }
 
+    @Test fun rectangleCanSelectPageEdgeAndRequiresFreshConsent() {
+        val path=photo(Color.CYAN,1000,1600)
+        val edge=checkNotNull(UploadCrop.fromRectangle(.02f,.75f,.45f,.95f,0))
+        assertTrue(edge.top>.45f)
+        val clipped=runBlocking{store.uploadCopy(path,edge)}
+        val b=BitmapFactory.decodeByteArray(clipped,0,clipped.size)
+        try {
+            assertTrue("crop must be much smaller than original",b.width in 425..435 && b.height in 315..325)
+        }finally{b.recycle()}
+        assertNull(UploadCrop.fromRectangle(.1f,.1f,.12f,.8f,0))
+        assertNull(UploadCrop.fromRectangle(Float.NaN,0f,1f,1f,0))
+        assertEquals(edge,UploadCrop.fromRectangle(.45f,.95f,.02f,.75f,0))
+        var calls=0
+        compose.setContent {
+            UploadReviewDialog(store,listOf(path),onDismiss={},onSend={_,_,_->calls++})
+        }
+        waitEnabled("upload_review_0")
+        compose.onNodeWithTag("upload_review_0").performClick()
+        waitEnabled("upload_consent")
+        compose.onNodeWithTag("upload_consent").performClick()
+        waitEnabled("upload_send")
+        compose.onNodeWithTag("upload_edit_0").performClick()
+        compose.onNodeWithTag("upload_rectangle_0").performScrollTo().performClick()
+        compose.waitUntil(20_000){compose.onAllNodesWithTag("rectangle_crop_canvas").fetchSemanticsNodes().isNotEmpty()}
+        // Explicitly applying even an unchanged rectangle invalidates approval.
+        compose.onNodeWithTag("rectangle_crop_apply").performClick()
+        waitEnabled("upload_review_0")
+        compose.onNodeWithTag("upload_send").assertIsNotEnabled()
+        compose.onNodeWithTag("upload_review_0").performClick()
+        waitEnabled("upload_consent")
+        compose.onNodeWithTag("upload_consent").assertIsOff()
+        compose.runOnIdle{assertEquals(0,calls)}
+    }
+
 }

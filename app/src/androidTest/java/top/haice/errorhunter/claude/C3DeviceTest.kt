@@ -275,7 +275,7 @@ class C3DeviceTest {
             val v=checkNotNull(f.practice.variantFor(f.child,p.id))
             assertNull(v.reference)
             assertNull(f.practice.variantFor("another-child",p.id))
-            val checked=f.practice.submitVariant(f.child,p.id,"0.084")
+            val checked=f.practice.submitVariant(f.child,p.id,"0.252")
             assertEquals(true,checked.correct)
             val reopened=PracticeRepository(f.db,f.repo,f.clock)
             assertEquals(checked,reopened.variantFor(f.child,p.id))

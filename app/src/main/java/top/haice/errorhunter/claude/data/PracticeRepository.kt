@@ -179,7 +179,7 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
         dao.historyEvent("app-practice:$sessionId")?.takeIf{it.questionId==s.questionId&&it.result==ReviewResult.WRONG.name}?:return null
         val q=dao.question(s.questionId)?.takeIf{it.childId==childId&&it.revision==s.questionRevision&&it.archivedAt==null&&it.statusEnum()==QuestionStatus.CONFIRMED}?:return null
         if(!PracticeFeedback.numericMode(q.stemText,q.correctAnswer,q.answerType,q.needsCleanImage||q.cleanImagePath!=null))return null
-        return q to (PracticeFeedback.variant(q.stemText,q.correctAnswer)?:return null)
+        return q to (PracticeFeedback.variant(q.stemText,q.correctAnswer,s.responseText)?:return null)
     }
     suspend fun variantFor(childId:String,sessionId:String):StudentVariant? = db.withTransaction {
         val (q,v)=variantSource(childId,sessionId)?:return@withTransaction null

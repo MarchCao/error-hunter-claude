@@ -59,16 +59,23 @@ object PracticeFeedback {
      * Only positive decimal multiplication/division with a verified exact reference.
      * Use a changed factor, not the same original answer or a copied provider answer.
      */
-    fun variant(stem:String,expected:String?):CalculationVariant? {
+    fun variant(stem:String,expected:String?,avoidAnswer:String?=null):CalculationVariant? {
         if(!numericMode(stem,expected,AnswerType.NUMERIC.name,false)) return null
         val c=calculation(stem)?:return null
         if(c.op !in setOf("×","*","÷","/") || c.left.signum()<=0 || c.right.signum()<=0) return null
         if(c.left.precision()>6 || c.right.precision()>6 || c.left.scale()>4 || c.right.scale()>4) return null
-        // Preserve the operation; a single decimal-place shift probes transfer.
-        val next=c.copy(left=c.left.movePointLeft(1))
-        val answer=next.exact()?.stripTrailingZeros()?.toPlainString()?:return null
-        if(!validNumericInput(answer) || parse(answer)?.compareTo(checkNotNull(parse(expected)))==0) return null
-        return CalculationVariant(next.stem(),answer)
+        // Change the digits as well as the decimal scale. A previous erroneous
+        // answer must never become the new correct answer just by moving a point.
+        val original=checkNotNull(parse(expected))
+        val avoid=parse(avoidAnswer)
+        for(factor in listOf(3L,7L,2L)) {
+            val next=c.copy(left=c.left.multiply(BigDecimal.valueOf(factor)).movePointLeft(1))
+            val answer=next.exact()?.stripTrailingZeros()?.toPlainString()?:continue
+            val value=parse(answer)?:continue
+            if(value.compareTo(original)==0 || (avoid!=null&&value.compareTo(avoid)==0))continue
+            return CalculationVariant(next.stem(),answer)
+        }
+        return null
     }
 
     fun grade(stem: String, expected: String?, answerType: String, needsImage: Boolean, submitted: String?): AnswerCheck {
