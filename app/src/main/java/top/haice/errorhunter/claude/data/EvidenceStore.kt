@@ -143,6 +143,21 @@ class EvidenceStore(private val context: Context) {
         }
     }
 
+    /** Explicitly selected derivative, never a replacement for the gallery original.
+     * It remains parent-only evidence and is not a verified clean student image.
+     */
+    suspend fun importSelectedRegion(page:String,crop:UploadCrop):String {
+        require(crop.left+crop.right+crop.top+crop.bottom>=0.03f){"请选择单题区域，而不是整页"}
+        val bytes=uploadCopy(page,crop)
+        return withContext(Dispatchers.IO) {
+            val temp=File.createTempFile("selected-region-", ".jpg",context.cacheDir)
+            try {
+                FileOutputStream(temp).use{out->out.write(bytes);out.fd.sync()}
+                importFrom(Uri.fromFile(temp))
+            } finally {temp.delete()}
+        }
+    }
+
     suspend fun prune(keep: Set<String>) = withContext(Dispatchers.IO) {
         val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
         synchronized(this@EvidenceStore) {

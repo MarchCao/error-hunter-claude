@@ -309,6 +309,33 @@ class ErrorRepository(
         }
     }
 
+    data class RegionDraftBatch(val questionIds:List<String>,val duplicates:Int)
+
+    /** Local, all-or-nothing draft creation. No analysis, confirmation, or question
+     * number assignment. Exact duplicate evidence is skipped, not merged.
+     * Crops are imported before the transaction; unreferenced copies are pruned normally.
+     */
+    suspend fun createRegionDrafts(childId:String,page:String,crops:List<UploadCrop>):RegionDraftBatch {
+        require(crops.size in 1..12 && crops.distinct().size==crops.size){"请选择1至12个不同区域"}
+        val storage=checkNotNull(originals){"原图存储不可用"}
+        require(currentChild()?.id==childId){"孩子档案已变化"}
+        val paths=ArrayList<String>(crops.size)
+        for(crop in crops) paths.add(storage.importSelectedRegion(page,crop))
+        return db.withTransaction {
+            require(dao.firstChild()?.id==childId){"孩子档案已变化"}
+            val seen=dao.originalImagePathLists().flatMap{evidencePaths(it)}.toMutableSet()
+            val ids=ArrayList<String>()
+            var duplicates=0
+            for(path in paths) {
+                if(!seen.add(path)){duplicates++;continue}
+                val saved=saveDraft(childId,null,DraftInput(originalImagePaths=listOf(path))) as? DraftSaveResult.Saved
+                    ?:error("批量草稿保存失败")
+                ids.add(saved.questionId)
+            }
+            RegionDraftBatch(ids,duplicates)
+        }
+    }
+
     /** Only run on process initialization; no retry of possibly billed requests. */
     suspend fun recoverInterruptedAnalysis() = db.withTransaction {
         dao.interruptPendingAnalysis()
