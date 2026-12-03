@@ -36,4 +36,17 @@ class PracticeFeedbackTest {
         assertNull(PracticeFeedback.variant("0×35","0"))
     }
 
+    @Test fun observedPatternsAreOnlyNumericalRelationsWithVerifiedReference() {
+        fun p(stem:String,e:String,a:String)=PracticeFeedback.observedPattern(stem,e,a,"NUMERIC",false)
+        assertEquals(ErrorPattern.DECIMAL_TOO_SMALL,p("0.024×35","0.84","0.084"))
+        assertEquals(ErrorPattern.DECIMAL_TOO_LARGE,p("3.6÷0.4","9","90"))
+        assertEquals(ErrorPattern.OPPOSITE_SIGN,p("3-5","-2","2"))
+        assertNull(p("3.6÷0.4","8","0.8"))
+        assertNull(p("3.6÷0.4","9","0"))
+        assertNull(p("3.6÷0.4","9","9"))
+        assertNull(p("3.6÷0.4","9","8"))
+        assertNull(PracticeFeedback.observedPattern("3×2","6","60","MULTI_PART",false))
+        assertNull(PracticeFeedback.observedPattern("3×2","6","60","NUMERIC",true))
+    }
+
 }

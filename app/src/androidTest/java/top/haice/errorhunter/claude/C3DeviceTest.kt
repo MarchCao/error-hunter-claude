@@ -263,4 +263,34 @@ class C3DeviceTest {
         }
     }
 
+    @Test fun variantEvidenceIsDurableIdempotentAndDoesNotAdvanceOriginal()=runBlocking {
+        fixture{f->
+            val id=f.add("0.024×35","0.84")
+            f.day(1)
+            val p=f.practice.start(f.child,id,PracticeKind.SCHEDULED)
+            f.practice.submit(f.child,p.id,"0.084")
+            assertNull(f.practice.variantFor(f.child,p.id))
+            f.practice.finish(f.child,p.id,ReviewResult.WRONG)
+            val before=f.state(id)
+            val v=checkNotNull(f.practice.variantFor(f.child,p.id))
+            assertNull(v.reference)
+            assertNull(f.practice.variantFor("another-child",p.id))
+            val checked=f.practice.submitVariant(f.child,p.id,"0.084")
+            assertEquals(true,checked.correct)
+            val reopened=PracticeRepository(f.db,f.repo,f.clock)
+            assertEquals(checked,reopened.variantFor(f.child,p.id))
+            assertEquals(checked,reopened.submitVariant(f.child,p.id,"99"))
+            assertEquals(before,f.state(id))
+            val summary=reopened.observeRecentActivity(f.child).first()
+            assertEquals(1,summary.attempts)
+            assertEquals(1,summary.wrong)
+            assertEquals(1,summary.variants)
+            assertEquals(1,summary.variantCorrect)
+            assertEquals(0,summary.advanced)
+            f.day(2)
+            assertNull(reopened.variantFor(f.child,p.id))
+            assertTrue(runCatching{reopened.submitVariant(f.child,p.id,"0.084")}.isFailure)
+        }
+    }
+
 }
