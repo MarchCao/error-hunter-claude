@@ -202,6 +202,10 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             ui.analysis?.let { envelope ->
                 Text("上次AI建议（供家长核对，手工修订后以当前表单为准）")
                 Text("${envelope.model} · ${envelope.promptVersion} · ${envelope.requestId.take(8)}")
+                ui.analysisElapsedMs?.let { elapsed ->
+                    val provider = ui.analysisProviderMs?.let { " · 千问 " + String.format(java.util.Locale.ROOT, "%.1f", it / 1000.0) + " 秒" } ?: ""
+                    Text("请求总耗时 " + String.format(java.util.Locale.ROOT, "%.1f", elapsed / 1000.0) + " 秒" + provider)
+                }
                 if (envelope.analysis.lowConfidence) Text("识别置信度较低或未知，请特别核对", color = MaterialTheme.colorScheme.error)
                 envelope.analysis.warnings.forEach { Text("注意：$it") }
                 LabeledValue("题干（AI建议）", envelope.analysis.stemText)

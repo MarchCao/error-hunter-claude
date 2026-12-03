@@ -37,6 +37,8 @@ data class EntryUiState(
     val confirming: Boolean = false,
     val analyzing: Boolean = false,
     val analysis: AnalysisEnvelope? = null,
+    val analysisElapsedMs: Long? = null,
+    val analysisProviderMs: Long? = null,
     val formEpoch: Int = 0,
     val message: String? = null,
     val confirmedId: String? = null,
@@ -182,7 +184,7 @@ class EntryViewModel(
             _ui.update { it.copy(message = "原图已变化，请重新准备副本") }
             return
         }
-        _ui.update { it.copy(analyzing = true, message = null) }
+        _ui.update { it.copy(analyzing = true, message = null, analysisElapsedMs = null, analysisProviderMs = null) }
         analysisJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var ticket: AnalysisTicket? = null
             try {
@@ -203,6 +205,7 @@ class EntryViewModel(
                     val blockers = repo.confirmBlockers(snap.questionId)
                     _ui.update { it.copy(loadedForm = snap.input, formEpoch = it.formEpoch + 1,
                         status = snap.status, blockers = blockers, analysis = snap.analysis,
+                        analysisElapsedMs = result.elapsedMs, analysisProviderMs = result.providerMs,
                         saveState = SaveState.Saved, message = "AI建议已返回；保留原有填写，冲突时仅展示建议。请核对后再入库") }
                 }
             } catch (e: CancellationException) {

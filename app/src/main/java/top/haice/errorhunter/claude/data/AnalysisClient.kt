@@ -28,7 +28,8 @@ class AnalysisClient {
         .readTimeout(95, TimeUnit.SECONDS).callTimeout(100, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
 
-    data class Result(val envelope: AnalysisEnvelope, val responseJson: String)
+    data class Result(val envelope: AnalysisEnvelope, val responseJson: String,
+        val elapsedMs: Long, val providerMs: Long?)
     private data class Reply(val code: Int, val body: String)
 
     private suspend fun request(req: Request): Reply = suspendCancellableCoroutine { cont ->
@@ -92,6 +93,7 @@ class AnalysisClient {
         images: List<ByteArray>): Result {
         require(images.size in 1..2 && images.all { it.size in 1..3 * 1024 * 1024 } &&
             images.sumOf { it.size.toLong() } <= 5L * 1024 * 1024) { "上传图片超过代理大小限制，未发送" }
+        val started = android.os.SystemClock.elapsedRealtime()
         val base = ProxyAddress.normalize(settings.baseUrl, top.haice.errorhunter.claude.BuildConfig.DEBUG)
         // No vendor URL or vendor key in client. Expected model is obtained from the configured proxy.
         val healthReply = request(Request.Builder().url("$base/health").build())
@@ -125,10 +127,15 @@ class AnalysisClient {
             429 -> "预算不足或调用过于频繁"
             413 -> "图片过大，请重新裁剪"
             422 -> {
-                val rule = runCatching {
-                    JSONObject(reply.body).getJSONObject("error").optString("validation_rule")
-                }.getOrDefault("").takeIf { it.matches(Regex("[a-z_]{1,64}")) }
-                "AI结果结构无效，未采用结果" + (rule?.let { "（$it）" } ?: "") +
+                val details = runCatching { JSONObject(reply.body) }.getOrNull()
+                val err = details?.optJSONObject("error")
+                val rule = err?.optString("validation_rule")?.takeIf { it.matches(Regex("[a-z_]{1,64}")) }
+                val cost = details?.optJSONObject("usage")?.opt("estimated_cost_cny")
+                val estimate = (cost as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 && it <= 1000 }
+                val prefix = if (err?.optString("code") == "incomplete_response") "AI输出未完整结束，未采用结果"
+                    else "AI结果结构无效，未采用结果"
+                prefix + (rule?.let { "（$it）" } ?: "") +
+                    (estimate?.let { "；估算费用 ¥" + String.format(java.util.Locale.ROOT, "%.4f", it) } ?: "") +
                     "；草稿已保留，请勿反复发送同一张图"
             }
             503 -> "代理尚未配置或预算存储不可用"
@@ -139,6 +146,8 @@ class AnalysisClient {
         val envelope = (valid as? AnalysisValidation.Valid)?.envelope ?: error("AI结果未通过客户端契约校验")
         require(envelope.model == expectedModel || (envelope.model.startsWith("$expectedModel-") &&
             envelope.model.removePrefix("$expectedModel-").matches(Regex("[0-9-]+")))) { "返回的模型与代理配置不符" }
-        return Result(envelope, reply.body)
+        val ms = runCatching { JSONObject(reply.body).optJSONObject("timing_ms")?.opt("provider") }.getOrNull()
+        val providerMs = (ms as? Number)?.toDouble()?.takeIf { it.isFinite() && it in 0.0..300000.0 && it % 1.0 == 0.0 }?.toLong()
+        return Result(envelope, reply.body, android.os.SystemClock.elapsedRealtime() - started, providerMs)
     }
 }
