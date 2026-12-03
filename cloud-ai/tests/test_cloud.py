@@ -134,3 +134,54 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["usage"]["estimated_cost_cny"],0.009)
         from ehproxy.contract import validate_response
         self.assertEqual(validate_response(data,data["request_id"],{"n1"})["analysis"],a)
+
+    async def test_page_partial_validation_and_one_billable_request(self):
+        self.calls=0
+        req=request()|{"operation":"page_analysis"}
+        async def provider(cfg,req):
+            self.calls+=1
+            payload=make_payload(cfg,req)
+            self.assertEqual(payload["max_tokens"],4096)
+            self.assertEqual(payload["response_format"],{"type":"json_object"})
+            data=fixture()
+            a=json.loads(data["choices"][0]["message"]["content"])
+            items=[{"box":[50,100,950,250],"analysis":a},
+                   {"box":[50,300,950,450],"analysis":a|{"primary_node_id":"private-invalid"}},
+                   {"box":[50,500,950,650],"analysis":a|{"stem_text":"2+2","correct_answer":"5"}},
+                   {"box":[50,100,950,250],"analysis":a}]
+            data["choices"][0]["message"]["content"]=json.dumps({"items":items,"more_possible":False})
+            return data
+        code,data=await process(json.dumps(req).encode(),False,self.c,self.b,provider,is_page=True)
+        self.assertEqual(code,200)
+        self.assertEqual(data["prompt_version"],"page-v1")
+        self.assertEqual(self.calls,1)
+        self.assertEqual([i["index"] for i in data["page"]["items"]],[0,2])
+        self.assertIsNone(data["page"]["items"][1]["analysis"]["correct_answer"])
+        self.assertEqual([i["rule"] for i in data["page"]["rejected"]],["node_not_whitelisted","page_overlap"])
+        self.assertTrue(data["page"]["requires_parent_review"])
+        self.assertTrue(data["page"]["more_possible"])
+        self.assertNotIn("private-invalid",json.dumps(data))
+        self.assertEqual(self.b.count("SELECT cost_micros AS n FROM usage_requests"),9000)
+        code,_=await process(json.dumps(req).encode(),False,self.c,self.b,provider,is_page=True)
+        self.assertEqual(code,409)
+        self.assertEqual(self.calls,1)
+
+    async def test_page_bad_request_never_calls_provider(self):
+        for req in [request(),request()|{"operation":"page_analysis","images":request()["images"]*2}]:
+            code,_=await process(json.dumps(req).encode(),False,self.c,self.b,self.provider,is_page=True)
+            self.assertEqual(code,400)
+        self.assertEqual(self.calls,0)
+
+    async def test_page_empty_result_and_truncated_output(self):
+        async def empty(cfg,req):
+            d=fixture()
+            d["choices"][0]["message"]["content"]='{"items":[],"more_possible":true}'
+            return d
+        code,data=await process(json.dumps(request()|{"operation":"page_analysis"}).encode(),False,self.c,self.b,empty,is_page=True)
+        self.assertEqual(code,200)
+        self.assertEqual(data["page"]["items"],[])
+        async def truncated(cfg,req):
+            d=fixture();d["choices"][0]["finish_reason"]="length";return d
+        code,data=await process(json.dumps(request()|{"operation":"page_analysis"}).encode(),False,self.c,self.b,truncated,is_page=True)
+        self.assertEqual(code,422)
+        self.assertEqual(data["error"]["code"],"incomplete_response")

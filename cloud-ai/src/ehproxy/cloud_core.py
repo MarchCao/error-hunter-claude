@@ -2,7 +2,8 @@
 import asyncio,json,math,re,time
 from pathlib import Path
 from urllib.parse import urlparse
-from . import catalog
+from . import catalog, page_contract
+from dataclasses import replace
 from .answer_adapter import adapt_analysis
 from .arithmetic_guard import crosscheck_arithmetic
 from .contract import ContractError,load_json,validate_request,validate_response
@@ -44,11 +45,13 @@ def make_payload(cfg, req):
             "parent_note": req["parent_note"], "roles": [im["role"] for im in req["images"]]}
     if "catalog" in req:
         data = req["catalog"]
+    elif req.get("page_analysis"):
+        data["operation"]="page_analysis"
     content = [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
     content.extend({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + im["base64"]}} for im in req["images"])
     payload = {"model": cfg.qwen_model, "stream": False, "max_tokens": cfg.max_output_tokens,
-               "enable_thinking": False, "messages": [{"role": "system", "content": catalog.PROMPT if "catalog" in req else PROMPT}, {"role": "user", "content": content}]}
-    if cfg.qwen_json_mode and "catalog" not in req:
+               "enable_thinking": False, "messages": [{"role": "system", "content": catalog.PROMPT if "catalog" in req else page_contract.PROMPT if req.get("page_analysis") else PROMPT}, {"role": "user", "content": content}]}
+    if (cfg.qwen_json_mode or req.get("page_analysis")) and "catalog" not in req:
         payload["response_format"] = {"type": "json_object"}
     return payload
 
@@ -60,16 +63,19 @@ def read_usage(data):
     return values
 
 
-async def process(raw,is_catalog,cfg,budget,upstream):
+async def process(raw,is_catalog,cfg,budget,upstream,*,is_page=False):
     rid=None
     try:
-        req=(catalog.validate_catalog_request if is_catalog else validate_request)(load_json(raw),cfg)
+        if is_catalog and is_page: raise ContractError("bad_request_scope",400)
+        req=(catalog.validate_catalog_request if is_catalog else page_contract.validate_page_request if is_page else validate_request)(load_json(raw),cfg)
         rid=req["request_id"]
     except ContractError as e:
         return error(rid,413 if e.status==413 else 400,e.rule,"请求不符合契约")
     except Exception:
         return error(rid,400,"invalid_request","请求无法读取")
-    text_bytes=len(PROMPT.encode())+len(json.dumps(req["candidate_nodes"],ensure_ascii=False).encode())+len(req["parent_note"].encode())+1024
+    if is_page:
+        cfg=replace(cfg,max_output_tokens=page_contract.MAX_OUTPUT_TOKENS)
+    text_bytes=len((page_contract.PROMPT if is_page else PROMPT).encode())+len(json.dumps(req["candidate_nodes"],ensure_ascii=False).encode())+len(req["parent_note"].encode())+1024
     if is_catalog:
         text_bytes=len(catalog.PROMPT.encode())+len(json.dumps(req["catalog"],ensure_ascii=False).encode())+1024
     try:
@@ -95,7 +101,7 @@ async def process(raw,is_catalog,cfg,budget,upstream):
         choice=data["choices"][0]
         if choice["finish_reason"]!="stop": raise ContractError("incomplete_response")
         result=load_json(choice["message"]["content"])
-        if not is_catalog: result=adapt_analysis(result,{n['id'] for n in req['candidate_nodes']})
+        if not is_catalog and not is_page: result=adapt_analysis(result,{n['id'] for n in req['candidate_nodes']})
         envelope={"request_id":rid,"schema_version":1,"source":"real","provider":"dashscope","model":model,
             "prompt_version":PROMPT_VERSION,"usage":{"input_tokens":tokens[0],"output_tokens":tokens[1],"estimated_cost_cny":budget.cost(*tokens)/1000000},"analysis":result}
         allowed={n["id"] for n in req["candidate_nodes"]}
@@ -103,6 +109,11 @@ async def process(raw,is_catalog,cfg,budget,upstream):
             envelope["prompt_version"]=catalog.PROMPT_VERSION
             envelope.pop("analysis")
             envelope["catalog"]=catalog.validate_catalog_result(result,allowed)
+            validated=envelope
+        elif is_page:
+            envelope["prompt_version"]=page_contract.PROMPT_VERSION
+            envelope.pop("analysis")
+            envelope["page"]=page_contract.validate_page_result(result,envelope,allowed)
             validated=envelope
         else:
             validated=crosscheck_arithmetic(validate_response(envelope,rid,allowed))
