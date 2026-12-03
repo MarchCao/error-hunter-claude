@@ -32,7 +32,7 @@ import top.haice.errorhunter.claude.data.UploadCrop
  */
 @Composable
 internal fun RectangleCropDialog(store:EvidenceStore,path:String,initial:UploadCrop,
-    onDismiss:()->Unit,onApply:(UploadCrop)->Unit) {
+    onDismiss:()->Unit,onApply:(UploadCrop)->Unit,previous:List<UploadCrop> = emptyList()) {
     var bitmap by remember(path,initial.rotation){mutableStateOf<Bitmap?>(null)}
     var failed by remember(path,initial.rotation){mutableStateOf(false)}
     var start by remember(path,initial){mutableStateOf(Offset(initial.left,initial.top))}
@@ -93,6 +93,10 @@ internal fun RectangleCropDialog(store:EvidenceStore,path:String,initial:UploadC
                                     drawRect(shade,Offset(ox,bottom),Size(iw,(oy+ih-bottom).coerceAtLeast(0f)))
                                     drawRect(shade,Offset(ox,top),Size((left-ox).coerceAtLeast(0f),(bottom-top).coerceAtLeast(0f)))
                                     drawRect(shade,Offset(right,top),Size((ox+iw-right).coerceAtLeast(0f),(bottom-top).coerceAtLeast(0f)))
+                                    previous.filter{it.rotation==initial.rotation}.forEach { p ->
+                                        drawRect(Color(0xff18a558),Offset(ox+p.left*iw,oy+p.top*ih),
+                                            Size((1-p.left-p.right)*iw,(1-p.top-p.bottom)*ih),style=Stroke(2.dp.toPx()))
+                                    }
                                     drawRect(Color(0xff2e7dff),Offset(left,top),Size((right-left).coerceAtLeast(0f),(bottom-top).coerceAtLeast(0f)),style=Stroke(3.dp.toPx()))
                                 }
                             }

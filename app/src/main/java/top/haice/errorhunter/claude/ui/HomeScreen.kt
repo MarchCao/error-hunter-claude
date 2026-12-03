@@ -34,6 +34,7 @@ fun HomeScreen(
     onOpenDraft: (String) -> Unit,
     onOpenErrorBook: () -> Unit,
     onQuickCapture: ((Boolean) -> Unit)? = null,
+    onPageIntake: (() -> Unit)? = null,
 ) {
     val repo = container.repository
     val drafts by remember(repo, child.id) { repo.observeDrafts(child.id) }.collectAsState(initial = emptyList())
@@ -54,6 +55,9 @@ fun HomeScreen(
             if(onQuickCapture!=null) {
                 Button(onClick={onQuickCapture(true)},modifier=Modifier.fillMaxWidth().testTag("home_camera")){Text("拍照录错题")}
                 OutlinedButton(onClick={onQuickCapture(false)},modifier=Modifier.fillMaxWidth().testTag("home_gallery")){Text("从相册录错题")}
+            }
+            if(onPageIntake!=null) OutlinedButton(onClick=onPageIntake,modifier=Modifier.fillMaxWidth().testTag("home_page_intake")){
+                Text("整页试卷 · 批量选题")
             }
             androidx.compose.material3.TextButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("home_add")) { Text("手工录入／编辑") }
         }

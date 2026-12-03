@@ -59,6 +59,7 @@ object Routes {
     const val BATCHES = "print-batches"
     const val TEXTBOOKS = "textbooks"
     const val BACKUP = "backup"
+    const val PAGE_INTAKE = "page-intake"
     const val ENTRY = "entry?draftId={draftId}&capture={capture}"
     const val DETAIL = "detail/{questionId}"
 
@@ -168,6 +169,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onResto
                     child = child,
                     onAdd = { nav.navigate(Routes.entry()) },
                     onQuickCapture = { camera -> nav.navigate(Routes.quickEntry(camera)) },
+                    onPageIntake = { nav.navigate(Routes.PAGE_INTAKE) },
                     onStudent = onStudent,
                     onTextbooks = { nav.navigate(Routes.TEXTBOOKS) },
                     onOpenDraft = { nav.navigate(Routes.entry(it)) },
@@ -202,6 +204,12 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onResto
                     onStudentPdf = { nav.navigate(Routes.STUDENT_PDF) },
                     onBatches = { nav.navigate(Routes.BATCHES) },
                 )
+            }
+            composable(Routes.PAGE_INTAKE) {
+                PageIntakeScreen(container,child,onBack={nav.popBackStack()},onSaved={count,duplicates->
+                    nav.popBackStack()
+                    scope.launch { snackbar.showSnackbar("新增 $count 份草稿，跳过 $duplicates 份相同图片；请逐题核对") }
+                })
             }
             composable(Routes.BACKUP) { BackupScreen(container, onRestored = onRestored) { nav.popBackStack() } }
             composable(Routes.TEXTBOOKS) { TextbookScreen(container,child) { nav.popBackStack() } }
