@@ -80,6 +80,7 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
                 200->when(runCatching{JSONObject(r.body).optString("status")}.getOrDefault("")){
                     "active"->"设备授权正常"
                     "pending"->"设备等待管理员批准"
+                    "missing"->"设备未登记或申请已过期，请联系管理员重新授权"
                     "revoked"->"设备授权已撤销"
                     else->"设备未确认授权"
                 }
@@ -131,7 +132,7 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
         val base = ProxyAddress.normalize(settings.baseUrl, top.haice.errorhunter.claude.BuildConfig.DEBUG)
         // No vendor URL or vendor key in client. Expected model is obtained from the configured proxy.
         val healthReply = request(Request.Builder().url("$base/health").build())
-        require(healthReply.code == 200) { "AI代理未就绪" }
+        require(healthReply.code == 200) { "AI代理健康检查失败（HTTP ${healthReply.code}），未发送图片" }
         val health = JSONObject(healthReply.body)
         require(health.optString("status") == "ready" && health.opt("mock_mode") == false &&
             health.opt("key_configured") == true && health.opt("real_analysis_enabled") == true &&
@@ -157,7 +158,9 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
             .header("Authorization", "Bearer " + settings.token)
             .post(body.toRequestBody("application/json".toMediaType())).build())
         if (reply.code != 200) error(when (reply.code) {
-            401 -> "代理认证失败，请检查访问令牌"
+            401 -> "代理认证失败或设备未获授权，请在我的页面测试AI连接"
+            403 -> "AI请求被访问控制拒绝（HTTP 403），请检查代理安全规则"
+            404 -> "线上代理未提供此分析接口（HTTP 404）"
             409 -> "请求重复或状态未知；不会自动再次扣费"
             429 -> "预算不足或调用过于频繁"
             413 -> "图片过大，请重新裁剪"
@@ -205,7 +208,7 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
         val guard=checkNotNull(recentGuard){"重复计费保护未初始化，未发送"}
         val base=ProxyAddress.normalize(settings.baseUrl,top.haice.errorhunter.claude.BuildConfig.DEBUG)
         val healthReply=request(Request.Builder().url("$base/health").build())
-        require(healthReply.code==200){"代理未就绪"}
+        require(healthReply.code==200){"代理健康检查失败（HTTP ${healthReply.code}），未发送图片"}
         val health=JSONObject(healthReply.body)
         require(health.optString("status")=="ready"&&health.opt("mock_mode")==false&&
             health.opt("key_configured")==true&&health.opt("real_analysis_enabled")==true&&
