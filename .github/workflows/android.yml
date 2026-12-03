@@ -1,11 +1,7 @@
-name: android
-
-# 触发：main 推送、任何 PR（含 draft）、手动。分支开发通过 PR 触发，避免 push + PR 重复跑。
+name: C2 offline QA (no release or paid AI)
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+    branches: ['qa/offline-c2-20261203']
 
 concurrency:
   group: android-${{ github.event.pull_request.number || github.ref }}
@@ -29,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # PR 默认 checkout 的是 merge 提交；这里固定为被测的 head 提交，APK 内嵌的 SHA 才与 PR 页面一致
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: c783518ca5e213892b1140ba603ddde3324bfa59
           fetch-depth: 0
 
       - id: meta
@@ -130,6 +126,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 1
           name: apk-and-reports
           if-no-files-found: warn
           path: |
@@ -159,82 +156,6 @@ jobs:
             exit 1
           fi
 
-  release-policy:
-    name: 签名策略：公开测试密钥不能签正式版
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-      - name: 确保固定版本的 Build Tools 已安装
-        run: |
-          set -euo pipefail
-          if [ ! -x "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
-          fi
-
-      - name: 读取应用标识
-        id: ids
-        run: |
-          APPID=$(grep -oE 'applicationId = "[^"]+"' app/build.gradle.kts | sed -E 's/.*"([^"]+)"/\1/')
-          VN=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | sed -E 's/.*"([^"]+)"/\1/')
-          VC=$(grep -oE 'versionCode = [0-9]+' app/build.gradle.kts | sed -E 's/.*= //')
-          echo "appid=$APPID" >> "$GITHUB_OUTPUT"; echo "vn=$VN" >> "$GITHUB_OUTPUT"; echo "vc=$VC" >> "$GITHUB_OUTPUT"
-
-      - name: A) 没有私有密钥 → release 必须是未签名包
-        run: |
-          set -euo pipefail
-          rm -rf app/build/outputs/apk/release
-          ./gradlew --no-daemon assembleRelease
-          ls -l app/build/outputs/apk/release/
-          scripts/verify-apk.sh --kind release-unsigned --apk app/build/outputs/apk/release/app-release-unsigned.apk \
-            --package "${{ steps.ids.outputs.appid }}" --version-name "${{ steps.ids.outputs.vn }}" \
-            --version-code "${{ steps.ids.outputs.vc }}" --out evidence-release
-
-      - name: B) 用「临时私有密钥」签 release → 验签通过且证书≠公开测试密钥
-        run: |
-          set -euo pipefail
-          KS="$RUNNER_TEMP/throwaway-release.jks"
-          PW="$(openssl rand -hex 16)"
-          keytool -genkeypair -keystore "$KS" -storepass "$PW" -keypass "$PW" -alias family \
-            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=CI throwaway release key"
-          rm -rf app/build/outputs/apk/release
-          EH_RELEASE_STORE_FILE="$KS" EH_RELEASE_STORE_PASSWORD="$PW" EH_RELEASE_KEY_ALIAS=family EH_RELEASE_KEY_PASSWORD="$PW" \
-            ./gradlew --no-daemon assembleRelease
-          ls -l app/build/outputs/apk/release/
-          scripts/verify-apk.sh --kind release --apk app/build/outputs/apk/release/app-release.apk \
-            --package "${{ steps.ids.outputs.appid }}" --version-name "${{ steps.ids.outputs.vn }}" \
-            --version-code "${{ steps.ids.outputs.vc }}" --out evidence-release
-
-      - name: C) 把公开测试密钥当作 release 密钥 → 构建必须被拒绝
-        run: |
-          set +e
-          EH_RELEASE_STORE_FILE="$PWD/app/debug.keystore" EH_RELEASE_STORE_PASSWORD=android \
-            EH_RELEASE_KEY_ALIAS=androiddebugkey EH_RELEASE_KEY_PASSWORD=android \
-            ./gradlew --no-daemon assembleRelease > gradle-public-key.log 2>&1
-          rc=$?
-          set -e
-          tail -25 gradle-public-key.log
-          if [ "$rc" -eq 0 ]; then echo "::error::用公开测试密钥签 release 居然构建成功"; exit 1; fi
-          grep -q "拒绝构建" gradle-public-key.log || { echo "::error::构建失败了，但不是因为签名策略（没有找到“拒绝构建”）"; exit 1; }
-          echo "OK: 构建按预期被拒绝（退出码 $rc）"
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: release-policy-evidence
-          if-no-files-found: warn
-          path: |
-            evidence-release/
-            gradle-public-key.log
-
   emulator:
     name: 模拟器：设备测试 + 杀进程重启
     needs: build
@@ -244,7 +165,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          ref: c783518ca5e213892b1140ba603ddde3324bfa59
 
       - uses: actions/download-artifact@v4
         with:
@@ -294,7 +216,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          ref: c783518ca5e213892b1140ba603ddde3324bfa59
       - uses: actions/download-artifact@v4
         with:
           name: apk-and-reports
@@ -329,3 +252,23 @@ jobs:
           name: api24-evidence
           if-no-files-found: warn
           path: evidence/api24/
+
+  cloud-contract:
+    name: Cloud contract and budget (synthetic only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f6509421460817f4ada92424459a70f00b7aac9
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'Pillow>=11.3,<13'
+      - name: Run synthetic cloud tests
+        working-directory: cloud-ai
+        run: |
+          git rev-parse HEAD
+          PYTHONPATH=src python -m unittest discover -s tests -v
+          python -m compileall -q src
