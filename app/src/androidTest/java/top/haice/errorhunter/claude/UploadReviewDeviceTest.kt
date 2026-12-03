@@ -295,8 +295,15 @@ class UploadReviewDeviceTest {
         compose.onNodeWithTag("page_candidate_select_0").performClick()
         compose.onNodeWithTag("page_candidate_select_0").assertIsOn()
         compose.runOnIdle{assertNull(saved)}
+        // Shortcut requires opening and decoding the second candidate's own image.
+        compose.onNodeWithTag("page_candidate_select_1").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("page_candidate_inspect_1").performScrollTo().performClick()
+        waitEnabled("page_candidate_review_select")
+        compose.onNodeWithTag("page_candidate_review_select").performClick()
+        compose.onNodeWithTag("page_candidate_select_1").performScrollTo().assertIsOn()
+        compose.runOnIdle{assertNull(saved)}
         compose.onNodeWithTag("page_candidate_save").assertIsEnabled().performClick()
-        compose.runOnIdle{assertEquals(setOf(0),saved)}
+        compose.runOnIdle{assertEquals(setOf(0,1),saved)}
     }
 
 }
