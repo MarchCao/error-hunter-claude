@@ -8,6 +8,10 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -20,6 +24,7 @@ class EvidenceStore(private val context: Context) {
     private val camera = File(context.cacheDir, "camera-capture")
     private val pattern = Regex("original-evidence/[a-f0-9]{64}\\.img")
     private val fingerprints = ConcurrentHashMap<String, String>()
+    private companion object { val uploadMutex = Mutex() }
 
     fun newCameraFile(): String {
         check(camera.isDirectory || camera.mkdirs()) { "无法创建拍照目录" }
@@ -98,28 +103,43 @@ class EvidenceStore(private val context: Context) {
     }
 
     /** Generate a new EXIF-free JPEG in memory; never edit the original or student clean image. */
-    suspend fun uploadCopy(path: String, crop: UploadCrop): ByteArray = withContext(Dispatchers.IO) {
-        val original = verifiedFile(path) ?: error("原图不可用")
-        val decoded = ImageFiles.decodeUpright(original, 3072)
-        val matrix = Matrix().apply { setRotate(crop.rotation.toFloat()) }
-        val rotated = if (crop.rotation == 0) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-        val left = (rotated.width * crop.left).toInt()
-        val top = (rotated.height * crop.top).toInt()
-        val right = (rotated.width * (1f - crop.right)).toInt().coerceAtLeast(left + 1)
-        val bottom = (rotated.height * (1f - crop.bottom)).toInt().coerceAtLeast(top + 1)
-        val clipped = Bitmap.createBitmap(rotated, left, top, right - left, bottom - top)
-        val scale = minOf(1f, 2048f / maxOf(clipped.width, clipped.height))
-        val result = if (scale == 1f) clipped else Bitmap.createScaledBitmap(clipped,
-            (clipped.width * scale).toInt().coerceAtLeast(1), (clipped.height * scale).toInt().coerceAtLeast(1), true)
-        try {
-            ByteArrayOutputStream().use { out ->
-                check(result.compress(Bitmap.CompressFormat.JPEG, 85, out))
-                val bytes = out.toByteArray()
-                require(bytes.size <= 5 * 1024 * 1024) { "上传副本过大，请进一步裁剪" }
-                bytes
+    suspend fun uploadCopy(path: String, crop: UploadCrop): ByteArray = uploadMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val original = verifiedFile(path) ?: error("原图不可用")
+            var bitmap: Bitmap? = null
+            fun replace(next: Bitmap) {
+                val old = bitmap
+                bitmap = next
+                if (old !== next) old?.recycle()
             }
-        } finally {
-            listOf(decoded, rotated, clipped, result).distinct().forEach { it.recycle() }
+            try {
+                replace(ImageFiles.decodeUpright(original, 3072))
+                currentCoroutineContext().ensureActive()
+                if (crop.rotation != 0) {
+                    val b = checkNotNull(bitmap)
+                    val matrix = Matrix().apply { setRotate(crop.rotation.toFloat()) }
+                    replace(Bitmap.createBitmap(b, 0, 0, b.width, b.height, matrix, true))
+                }
+                currentCoroutineContext().ensureActive()
+                val b = checkNotNull(bitmap)
+                val left = (b.width * crop.left).toInt()
+                val top = (b.height * crop.top).toInt()
+                val right = (b.width * (1f - crop.right)).toInt().coerceAtLeast(left + 1)
+                val bottom = (b.height * (1f - crop.bottom)).toInt().coerceAtLeast(top + 1)
+                replace(Bitmap.createBitmap(b, left, top, right-left, bottom-top))
+                currentCoroutineContext().ensureActive()
+                val clipped = checkNotNull(bitmap)
+                val scale = minOf(1f, 2048f / maxOf(clipped.width, clipped.height))
+                if (scale != 1f) replace(Bitmap.createScaledBitmap(clipped,
+                    (clipped.width * scale).toInt().coerceAtLeast(1),
+                    (clipped.height * scale).toInt().coerceAtLeast(1), true))
+                ByteArrayOutputStream().use { out ->
+                    check(checkNotNull(bitmap).compress(Bitmap.CompressFormat.JPEG, 85, out))
+                    val bytes = out.toByteArray()
+                    require(bytes.size <= 3 * 1024 * 1024) { "上传副本超过3MB，请进一步裁剪" }
+                    bytes
+                }
+            } finally { bitmap?.recycle() }
         }
     }
 

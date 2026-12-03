@@ -52,10 +52,16 @@ class UploadReviewDeviceTest {
                 assertEquals(paths, ids); calls++; sent = bytes
             })
         }
+        waitEnabled("upload_review_0")
+        compose.onNodeWithTag("upload_consent").assertIsNotEnabled()
+        compose.onNodeWithTag("upload_review_0").performClick()
+        waitEnabled("upload_review_1")
+        compose.onNodeWithTag("upload_consent").assertIsNotEnabled()
+        compose.onNodeWithTag("upload_review_1").performClick()
         waitEnabled("upload_consent")
         compose.onNodeWithTag("upload_send").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(0, calls) }
-        compose.onNodeWithTag("upload_consent").performScrollTo().performClick()
+        compose.onNodeWithTag("upload_consent").performClick()
         compose.onNodeWithTag("upload_send").assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals(1, calls)
@@ -71,14 +77,19 @@ class UploadReviewDeviceTest {
         compose.setContent {
             UploadReviewDialog(store, listOf(path), onDismiss = {}, onSend = { _, bytes -> sent = bytes.single() })
         }
+        waitEnabled("upload_review_0")
+        compose.onNodeWithTag("upload_zoom_0").performClick()
+        compose.onNodeWithTag("upload_review_0").performClick()
         waitEnabled("upload_consent")
-        compose.onNodeWithTag("upload_consent").performScrollTo().performClick()
+        compose.onNodeWithTag("upload_consent").performClick()
         compose.onNodeWithTag("upload_send").assertIsEnabled()
-        compose.onNodeWithTag("upload_edit_0").performScrollTo().performClick()
+        compose.onNodeWithTag("upload_edit_0").performClick()
         compose.onNodeWithTag("upload_rotate_0").performScrollTo().performClick()
         compose.onNodeWithTag("upload_send").assertIsNotEnabled()
+        waitEnabled("upload_review_0")
+        compose.onNodeWithTag("upload_review_0").performClick()
         waitEnabled("upload_consent")
-        compose.onNodeWithTag("upload_consent").performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithTag("upload_consent").assertIsOff().performClick()
         compose.onNodeWithTag("upload_send").performClick()
         compose.runOnIdle {
             val bytes = checkNotNull(sent)

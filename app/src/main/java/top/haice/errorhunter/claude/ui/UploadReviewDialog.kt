@@ -3,6 +3,8 @@ package top.haice.errorhunter.claude.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -10,27 +12,27 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import top.haice.errorhunter.claude.data.EvidenceStore
 import top.haice.errorhunter.claude.data.UploadCrop
 
 private data class UploadSpec(val path: String, val crop: UploadCrop)
-private class PreparedUpload(val spec: UploadSpec, val jpeg: ByteArray, val preview: Bitmap)
+private class PreparedUpload(val spec: UploadSpec, val jpeg: ByteArray)
 
-/**
- * One local review per send. Never sends automatically or saves consent.
- * Each preview is decoded from exactly the JPEG that will be sent; crop
- * changes invalidate consent and make the previous preview unsendable.
- */
+/** Full-screen per-image inspection. No network calls; only exact approved JPEGs leave this dialog. */
 @Composable
 internal fun UploadReviewDialog(
     store: EvidenceStore,
@@ -40,116 +42,191 @@ internal fun UploadReviewDialog(
 ) {
     require(paths.size in 1..2 && paths.distinct().size == paths.size)
     var crops by remember(paths) { mutableStateOf(paths.associateWith { UploadCrop() }) }
-    var expanded by remember(paths) { mutableStateOf<String?>(null) }
-    var prepared by remember(paths) { mutableStateOf<List<PreparedUpload>>(emptyList()) }
+    var prepared by remember(paths) { mutableStateOf<Map<String, PreparedUpload>>(emptyMap()) }
+    var reviewed by remember(paths) { mutableStateOf<Map<String, PreparedUpload>>(emptyMap()) }
+    var index by remember(paths) { mutableIntStateOf(0) }
+    var expanded by remember(paths) { mutableStateOf(false) }
+    var dragging by remember(paths) { mutableStateOf(false) }
     var retry by remember(paths) { mutableIntStateOf(0) }
-    val specs = paths.map { UploadSpec(it, crops.getValue(it)) }
-    var failure by remember(specs, retry) { mutableStateOf(false) }
-    var agree by remember(specs, retry, prepared) { mutableStateOf(false) }
+    var agree by remember(paths) { mutableStateOf(false) }
     var submitted by remember(paths) { mutableStateOf(false) }
-    val ready = !failure && prepared.map { it.spec } == specs
-    LaunchedEffect(store, specs, retry) {
+    val path = paths[index]
+    val spec = UploadSpec(path, crops.getValue(path))
+    val active = prepared[path]?.takeIf { it.spec == spec && !dragging }
+    var failure by remember(spec, retry, dragging) { mutableStateOf(false) }
+    var preview by remember(spec, retry, dragging, active) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(store, spec, retry, dragging) {
+        if (dragging) return@LaunchedEffect
         try {
-            // Debounce continuous sliders; leave unchanged images in the in-memory cache.
-            delay(200)
-            val cached = prepared.associateBy { it.spec }
-            val next = specs.map { spec ->
-                cached[spec] ?: run {
-                    val jpeg = store.uploadCopy(spec.path, spec.crop)
-                    val bitmap = withContext(Dispatchers.IO) {
-                        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
-                            ?: error("无法读取上传预览")
-                    }
-                    currentCoroutineContext().ensureActive()
-                    PreparedUpload(spec, jpeg, bitmap)
-                }
-            }
+            val item = prepared[path]?.takeIf { it.spec == spec }
+                ?: PreparedUpload(spec, store.uploadCopy(path, spec.crop))
             currentCoroutineContext().ensureActive()
-            prepared = next
+            prepared = prepared + (path to item)
         } catch (e: CancellationException) { throw e }
+        catch (_: OutOfMemoryError) { failure = true }
         catch (_: Exception) { failure = true }
     }
-    fun edit(path: String, crop: UploadCrop) {
+    LaunchedEffect(active, retry) {
+        if (active == null) return@LaunchedEffect
+        try {
+            // Only the visible image is decoded. Keep the actual JPEG resolution
+            // for privacy inspection when zooming (at most 2048 pixels on either side).
+            val bitmap = withContext(Dispatchers.IO) {
+                BitmapFactory.decodeByteArray(active.jpeg, 0, active.jpeg.size,
+                    BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 })
+                    ?: error("无法读取上传预览")
+            }
+            currentCoroutineContext().ensureActive()
+            preview = bitmap
+        } catch (e: CancellationException) { throw e }
+        catch (_: OutOfMemoryError) { failure = true }
+        catch (_: Exception) { failure = true }
+    }
+    // Compose/renderer owns the displayed bitmap lifetime. Never recycle a bitmap
+    // while a draw can still reference it. Only one active preview is retained.
+    val ready = active != null && preview != null && !failure
+    val allReviewed = paths.all { p ->
+        val item = prepared[p]
+        item != null && item.spec.crop == crops.getValue(p) && reviewed[p] === item
+    }
+    val sizeOk = prepared.values.sumOf { it.jpeg.size.toLong() } <= 5L * 1024 * 1024
+    fun invalidate(p: String) {
         agree = false
+        reviewed = reviewed - p
+        prepared = prepared - p
+    }
+    fun edit(crop: UploadCrop) {
+        invalidate(path)
         crops = crops + (path to crop)
     }
-    AlertDialog(
-        onDismissRequest = { if (!submitted) onDismiss() },
-        title = { Text("核对图片并进行 AI 分析") },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("只发送以下 JPEG 副本和知识点候选。照片元数据已移除，但画面中的姓名、学校等信息仍须自行裁去。一次分析一道题；请核对题面和作答完整。")
-                specs.forEachIndexed { index, spec ->
-                    Text(if (index == 0) "主图" else "作答过程图", style = MaterialTheme.typography.titleSmall)
-                    val item = prepared.firstOrNull { it.spec == spec }
-                    if (item != null) {
-                        Image(item.preview.asImageBitmap(),
-                            contentDescription = "实际上传副本 ${index + 1}",
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).testTag("upload_preview_$index"),
-                            contentScale = ContentScale.Fit)
-                    } else if (!failure) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator(Modifier.size(20.dp))
-                            Text("正在本地准备图片…")
+    fun select(i: Int) {
+        if (!dragging && !submitted) { index = i; expanded = false }
+    }
+    Dialog(onDismissRequest = { if (!submitted) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = onDismiss, enabled = !submitted,
+                        modifier = Modifier.testTag("upload_cancel")) { Text("取消") }
+                    Text("核对上传图片", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text("${index + 1}/${paths.size}")
+                }
+                Text("只发送本页实际 JPEG 副本。请放大检查姓名、学校等画面信息，必要时裁剪。一次分析一道题。")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    paths.forEachIndexed { i, p ->
+                        FilterChip(selected = index == i, enabled = !dragging && !submitted,
+                            onClick = { select(i) },
+                            label = { Text((if (i == 0) "主图" else "作答图") + if (reviewed[p] != null) " ✓" else "") },
+                            modifier = Modifier.testTag("upload_page_$i"))
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
+                    val bitmap = preview
+                    if (ready && bitmap != null) {
+                        key(active) { InspectUploadImage(bitmap, index) }
+                    } else if (failure) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("图片准备失败或内存不足，原图与草稿保留。", color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = { invalidate(path); retry += 1 },
+                                modifier = Modifier.testTag("upload_retry")) { Text("重新准备") }
                         }
+                    } else {
+                        CircularProgressIndicator()
                     }
-                    TextButton(enabled = !submitted, onClick = {
-                        expanded = if (expanded == spec.path) null else spec.path
-                    }, modifier = Modifier.testTag("upload_edit_$index")) {
-                        Text(if (expanded == spec.path) "收起调整" else "旋转／裁剪（可选）")
+                }
+                Column(Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState())) {
+                    TextButton(enabled = !submitted, onClick = { if (!dragging) expanded = !expanded },
+                        modifier = Modifier.testTag("upload_edit_$index")) {
+                        Text(if (expanded) "收起调整" else "旋转／裁剪（可选）")
                     }
-                    if (expanded == spec.path) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(enabled = !submitted, onClick = {
-                                edit(spec.path, UploadCrop(rotation = (spec.crop.rotation + 90) % 360))
+                    if (expanded) {
+                        Row {
+                            TextButton(enabled = !dragging && !submitted, onClick = {
+                                val old = crops.getValue(path)
+                                // Rotate crop margins along with the image, rather than silently clearing them.
+                                edit(UploadCrop(left = old.bottom, top = old.left, right = old.top,
+                                    bottom = old.right, rotation = (old.rotation + 90) % 360))
                             }, modifier = Modifier.testTag("upload_rotate_$index")) { Text("旋转90°") }
-                            TextButton(enabled = !submitted, onClick = {
-                                edit(spec.path, UploadCrop())
-                            }, modifier = Modifier.testTag("upload_reset_$index")) { Text("重置") }
+                            TextButton(enabled = !dragging && !submitted, onClick = { edit(UploadCrop()) },
+                                modifier = Modifier.testTag("upload_reset_$index")) { Text("重置") }
                         }
-                        listOf("左" to spec.crop.left, "上" to spec.crop.top, "右" to spec.crop.right, "下" to spec.crop.bottom)
+                        val crop = crops.getValue(path)
+                        listOf("左" to crop.left, "上" to crop.top, "右" to crop.right, "下" to crop.bottom)
                             .forEachIndexed { edge, (label, value) ->
                                 Text("裁$label ${(value * 100).toInt()}%")
                                 Slider(value = value, enabled = !submitted, valueRange = 0f..0.45f,
                                     onValueChange = { v ->
-                                        // Read latest state, not a captured older crop, for rapid slider changes.
-                                        val old = crops.getValue(spec.path)
-                                        edit(spec.path, when (edge) {
+                                        dragging = true
+                                        val old = crops.getValue(path)
+                                        edit(when (edge) {
                                             0 -> old.copy(left = v)
                                             1 -> old.copy(top = v)
                                             2 -> old.copy(right = v)
                                             else -> old.copy(bottom = v)
                                         })
-                                    }, modifier = Modifier.testTag("upload_crop_${index}_$edge"))
+                                    }, onValueChangeFinished = { dragging = false },
+                                    modifier = Modifier.testTag("upload_crop_${index}_$edge"))
                             }
                     }
                 }
-                if (failure) {
-                    Text("无法准备上传副本。原图与草稿仍在，请重试或取消后换图。", color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { agree = false; prepared = emptyList(); retry += 1 },
-                        modifier = Modifier.testTag("upload_retry")) { Text("重新准备") }
+                Button(enabled = ready && !submitted && !dragging, onClick = {
+                    val item = prepared[path]
+                    if (item != null && item.spec.crop == crops.getValue(path) && preview != null && !dragging && !failure) {
+                        reviewed = reviewed + (path to item)
+                        if (index + 1 < paths.size) select(index + 1)
+                    }
+                }, modifier = Modifier.fillMaxWidth().testTag("upload_review_$index")) {
+                    Text(if (reviewed[path] === active && ready) "本图已核对，可继续检查" else "本图已核对，无个人信息")
                 }
-                Text("AI 可能产生费用。识别结果须由家长核对，不会自动确认入库。")
+                if (!sizeOk) Text("两张图合计超过5MB，请裁剪后再发送。", color = MaterialTheme.colorScheme.error)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = agree, enabled = ready && !submitted, onCheckedChange = { agree = it },
-                        modifier = Modifier.testTag("upload_consent"))
-                    Text("我是监护人，已核对以上实际副本无个人信息，并了解供应商政策和费用，同意本次发送。")
+                    Checkbox(checked = agree, enabled = allReviewed && sizeOk && !submitted && !dragging,
+                        onCheckedChange = { agree = it }, modifier = Modifier.testTag("upload_consent"))
+                    Text("我是监护人，同意本次发送并了解供应商政策与费用。")
                 }
+                Button(enabled = allReviewed && sizeOk && agree && !submitted && !dragging, onClick = {
+                    val snapshot = paths.mapNotNull { prepared[it] }
+                    if (!submitted && agree && !dragging && snapshot.size == paths.size &&
+                        snapshot.sumOf { it.jpeg.size.toLong() } <= 5L * 1024 * 1024 &&
+                        snapshot.all { it.spec.crop == crops.getValue(it.spec.path) && reviewed[it.spec.path] === it }) {
+                        submitted = true
+                        onSend(paths.toList(), snapshot.map { it.jpeg.copyOf() })
+                    }
+                }, modifier = Modifier.fillMaxWidth().testTag("upload_send")) { Text("确认发送") }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = ready && agree && !submitted, onClick = {
-                val currentSpecs = paths.map { UploadSpec(it, crops.getValue(it)) }
-                // Recheck against current state at event time, not just the rendered enabled flag.
-                val snapshot = prepared
-                if (!submitted && agree && !failure && snapshot.map { it.spec } == currentSpecs) {
-                    submitted = true
-                    onSend(paths.toList(), snapshot.map { it.jpeg.copyOf() })
-                }
-            }, modifier = Modifier.testTag("upload_send")) { Text("确认发送") }
-        },
-        dismissButton = { TextButton(enabled = !submitted, onClick = onDismiss,
-            modifier = Modifier.testTag("upload_cancel")) { Text("取消") } },
-    )
+        }
+    }
+}
+
+@Composable
+private fun InspectUploadImage(bitmap: Bitmap, index: Int) {
+    var zoom by remember(bitmap) { mutableFloatStateOf(1f) }
+    var pan by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val fit = minOf(w / bitmap.width, h / bitmap.height)
+        val iw = bitmap.width * fit
+        val ih = bitmap.height * fit
+        fun change(z: Float, p: Offset) {
+            zoom = z.coerceIn(1f, 8f)
+            val mx = ((iw * zoom - w) / 2).coerceAtLeast(0f)
+            val my = ((ih * zoom - h) / 2).coerceAtLeast(0f)
+            pan = Offset(p.x.coerceIn(-mx, mx), p.y.coerceIn(-my, my))
+        }
+        val gesture = rememberTransformableState { scale, move, _ -> change(zoom * scale, pan + move) }
+        Image(bitmap.asImageBitmap(), contentDescription = "实际上传副本 ${index + 1}",
+            modifier = Modifier.fillMaxSize().testTag("upload_preview_$index")
+                .transformable(gesture)
+                .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y },
+            contentScale = ContentScale.Fit)
+        Row(Modifier.align(Alignment.BottomEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilledTonalButton(onClick = { change(zoom / 1.5f, pan) }) { Text("−") }
+            FilledTonalButton(onClick = { change(zoom * 1.5f, pan) },
+                modifier = Modifier.testTag("upload_zoom_$index")) { Text("放大") }
+            FilledTonalButton(onClick = { change(1f, Offset.Zero) }) { Text("复位") }
+        }
+    }
 }

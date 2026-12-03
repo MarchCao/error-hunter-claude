@@ -90,7 +90,8 @@ class AnalysisClient {
 
     suspend fun analyze(settings: ProxySettings, requestId: String, tree: KnowledgeTree,
         images: List<ByteArray>): Result {
-        require(images.size in 1..2 && images.all { it.size in 1..5 * 1024 * 1024 })
+        require(images.size in 1..2 && images.all { it.size in 1..3 * 1024 * 1024 } &&
+            images.sumOf { it.size.toLong() } <= 5L * 1024 * 1024) { "上传图片超过代理大小限制，未发送" }
         val base = ProxyAddress.normalize(settings.baseUrl, top.haice.errorhunter.claude.BuildConfig.DEBUG)
         // No vendor URL or vendor key in client. Expected model is obtained from the configured proxy.
         val healthReply = request(Request.Builder().url("$base/health").build())

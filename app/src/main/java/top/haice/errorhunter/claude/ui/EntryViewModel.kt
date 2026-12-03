@@ -175,7 +175,9 @@ class EntryViewModel(
 
     /** UI sends only the exact, explicitly previewed JPEG byte arrays. No automatic invocation or retry. */
     fun analyze(container: AppContainer, paths: List<String>, copies: List<ByteArray>) {
-        if (_ui.value.analyzing || _ui.value.confirming || _ui.value.loading) return
+        if (_ui.value.analyzing || _ui.value.confirming || _ui.value.loading || _ui.value.leaving) {
+            reportNotSent(); return
+        }
         if (paths != latest.originalImagePaths || paths.isEmpty() || copies.size != paths.size) {
             _ui.update { it.copy(message = "原图已变化，请重新准备副本") }
             return
@@ -221,6 +223,8 @@ class EntryViewModel(
             }
         }
     }
+
+    fun reportNotSent() { _ui.update { it.copy(message = "录入状态已变化，本次没有发送；请重新核对图片") } }
 
     fun cancelAnalysis() { analysisJob?.cancel() }
 

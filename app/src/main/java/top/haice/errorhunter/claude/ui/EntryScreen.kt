@@ -318,10 +318,10 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
                     sendPaths = null
                     if (approvedPaths == originalPaths.toList() && configured && !locked) {
                         vm.analyze(container, approvedPaths, copies)
-                    }
+                    } else vm.reportNotSent()
                 })
         } else {
-            LaunchedEffect(paths, originalPaths, configured, locked) { sendPaths = null }
+            LaunchedEffect(paths, originalPaths, configured, locked) { sendPaths = null; vm.reportNotSent() }
         }
     }
     if (pickerOpen) {
