@@ -75,3 +75,41 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["response_format"],{"type":"json_object"})
         self.assertFalse(payload["enable_thinking"])
         self.assertNotIn("response_format",make_payload(cfg,question|{"catalog":{"subject_id":"math"}}))
+
+    async def test_provider_auxiliary_degradation_still_passes_strict_wire_contract(self):
+        async def noisy(cfg,req):
+            data=fixture()
+            a=json.loads(data["choices"][0]["message"]["content"])
+            a.update(solution_steps=["step"]*13,knowledge_candidates=["unlisted","other"],confidence=85)
+            data["choices"][0]["message"]["content"]=json.dumps(a)
+            return data
+        code,data=await process(json.dumps(request()).encode(),False,self.c,self.b,noisy)
+        self.assertEqual(code,200)
+        a=data["analysis"]
+        self.assertEqual(a["correct_answer"],"3")
+        self.assertEqual(a["original_answer"],"2")
+        self.assertEqual(a["primary_node_id"],"n1")
+        self.assertEqual(a["knowledge_candidates"],["n1"])
+        self.assertEqual(a["solution_steps"],[])
+        self.assertIsNone(a["confidence"])
+        self.assertEqual(len(a["warnings"]),3)
+        self.assertNotIn("unlisted",json.dumps(data))
+
+    async def test_bad_core_or_truncated_output_remains_rejected_and_cost_is_reported(self):
+        for key,value,rule in [("correct_answer",True,"bad_type"),("primary_node_id","unlisted","node_not_whitelisted"),("stem_text",None,"bad_type")]:
+            async def bad(cfg,req):
+                data=fixture()
+                a=json.loads(data["choices"][0]["message"]["content"])
+                a[key]=value
+                data["choices"][0]["message"]["content"]=json.dumps(a)
+                return data
+            code,data=await process(json.dumps(request()).encode(),False,self.c,self.b,bad)
+            self.assertEqual(code,422)
+            self.assertEqual(data["error"]["validation_rule"],rule)
+            self.assertEqual(data["usage"]["estimated_cost_cny"],0.009)
+        async def truncated(cfg,req):
+            data=fixture();data["choices"][0]["finish_reason"]="length";return data
+        code,data=await process(json.dumps(request()).encode(),False,self.c,self.b,truncated)
+        self.assertEqual(code,422)
+        self.assertEqual(data["error"]["code"],"incomplete_response")
+        self.assertEqual(data["usage"]["estimated_cost_cny"],0.009)

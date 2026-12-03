@@ -218,3 +218,23 @@ class ProxyTests(unittest.TestCase):
             self.assertEqual(r.status_code,200,r.text)
             self.assertTrue(r.json()["analysis"]["needs_clean_image"])
             self.assertIsNone(r.json()["analysis"]["tip"])
+
+
+class ProviderAuxiliaryAdapterTests(unittest.TestCase):
+    def test_noisy_auxiliary_output_and_core_rejection(self):
+        from ehproxy.answer_adapter import adapt_analysis
+        from ehproxy.contract import validate_response,ContractError
+        fixture=json.loads((FIXTURES/"accept_q2_decimal_division.json").read_text(encoding="utf-8"))
+        response=fixture["response"]
+        allowed={n["id"] for n in fixture["request"]["candidate_nodes"]}
+        a=response["analysis"]
+        noisy=a|{"solution_steps":["step"]*13,"knowledge_candidates":["unknown"],"confidence":85}
+        normalized=adapt_analysis(noisy,allowed)
+        validated=validate_response(response|{"analysis":normalized},response["request_id"],allowed)
+        self.assertEqual(validated["analysis"]["correct_answer"],a["correct_answer"])
+        self.assertEqual(validated["analysis"]["knowledge_candidates"],[a["primary_node_id"]])
+        self.assertIsNone(validated["analysis"]["confidence"])
+        self.assertEqual(validated["analysis"]["solution_steps"],[])
+        for bad in [noisy|{"correct_answer":True},noisy|{"primary_node_id":"unknown"},noisy|{"stem_text":None}]:
+            with self.assertRaises(ContractError):
+                validate_response(response|{"analysis":adapt_analysis(bad,allowed)},response["request_id"],allowed)

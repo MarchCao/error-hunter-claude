@@ -26,7 +26,7 @@ from .contract import HTML
 
 FIGURE_REFERENCE = re.compile(r"如[下上左左右]?图|[上下左右]图|图[中示所]|看图|读图|见图|根据[下上左左右]?图|[下上左左右]表|如表|表中|根据表格|看表|统计[图表]")
 
-def adapt_analysis(result):
+def adapt_analysis(result, allowed_ids=None):
     result = normalize_answers(result)
     if not isinstance(result, dict):
         return result
@@ -51,5 +51,33 @@ def adapt_analysis(result):
     if isinstance(stem, str) and out.get("needs_clean_image") is False and FIGURE_REFERENCE.search(re.sub(r"\s+", "", stem)):
         out["needs_clean_image"] = True
         warnings.append("题干引用图表，必须核对并提供干净题图")
+    # Normalize only well-typed optional provider output. The public response
+    # contract stays strict; Android receives the same schema as before.
+    # Do not guess confidence units or truncate a mathematical derivation.
+    if allowed_ids is not None:
+        steps = out.get("solution_steps")
+        if isinstance(steps, list) and len(steps) > 12 and all(
+                isinstance(x, str) and len(x) <= 2000 and not HTML.search(x) for x in steps):
+            out["solution_steps"] = []
+            warnings.append("AI解题步骤过多，未采用步骤；请核对答案")
+        candidates = out.get("knowledge_candidates")
+        primary = out.get("primary_node_id")
+        if (isinstance(candidates, list) and
+                all(isinstance(x, str) and len(x) <= 2000 and not HTML.search(x) for x in candidates)
+                and "primary_node_id" in out
+                and (primary is None or (isinstance(primary, str) and primary in allowed_ids))):
+            kept = list(dict.fromkeys(x for x in candidates if x in allowed_ids))
+            if primary is not None and primary not in kept:
+                kept.insert(0, primary)
+            if len(kept) > 3:
+                kept = ([primary] + [x for x in kept if x != primary][:2]
+                        if primary is not None else kept[:3])
+            if kept != candidates:
+                out["knowledge_candidates"] = kept
+                warnings.append("AI辅助知识点候选已按白名单整理，请家长核对")
+        confidence = out.get("confidence")
+        if type(confidence) in (float, int) and math.isfinite(confidence) and not 0 <= confidence <= 1:
+            out["confidence"] = None
+            warnings.append("AI置信度范围异常，未采用；请人工核对")
     out["warnings"] = warnings
     return out

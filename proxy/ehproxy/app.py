@@ -141,7 +141,7 @@ def create_app(cfg=None, upstream=None):
                 raise ContractError("incomplete_response")
             result = load_json(choice["message"]["content"])
             if not is_catalog:
-                result = adapt_analysis(result)
+                result = adapt_analysis(result, {n['id'] for n in req['candidate_nodes']})
             envelope = {"request_id": rid, "schema_version": 1, "source": "real", "provider": "dashscope",
                         "model": model, "prompt_version": PROMPT_VERSION, "usage": {
                             "input_tokens": tokens[0], "output_tokens": tokens[1],

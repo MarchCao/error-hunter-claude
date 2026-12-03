@@ -94,7 +94,7 @@ async def process(raw,is_catalog,cfg,budget,upstream):
         choice=data["choices"][0]
         if choice["finish_reason"]!="stop": raise ContractError("incomplete_response")
         result=load_json(choice["message"]["content"])
-        if not is_catalog: result=adapt_analysis(result)
+        if not is_catalog: result=adapt_analysis(result,{n['id'] for n in req['candidate_nodes']})
         envelope={"request_id":rid,"schema_version":1,"source":"real","provider":"dashscope","model":model,
             "prompt_version":PROMPT_VERSION,"usage":{"input_tokens":tokens[0],"output_tokens":tokens[1],"estimated_cost_cny":budget.cost(*tokens)/1000000},"analysis":result}
         allowed={n["id"] for n in req["candidate_nodes"]}
@@ -114,7 +114,8 @@ async def process(raw,is_catalog,cfg,budget,upstream):
         if e.http_status is not None: reply[1]["error"]["provider_http_status"]=e.http_status
     except ContractError as e:
         status="invalid"
-        reply=error(rid,422,"invalid_analysis","AI结果结构不符合要求，未采用结果")
+        reply=error(rid,422,"incomplete_response" if e.rule=="incomplete_response" else "invalid_analysis",
+            "AI输出未完整结束，未采用结果" if e.rule=="incomplete_response" else "AI结果结构不符合要求，未采用结果")
         # Stable contract rule only; never include model output, image, or user text.
         if isinstance(e.rule,str) and re.fullmatch(r"[a-z_]{1,64}",e.rule):
             reply[1]["error"]["validation_rule"]=e.rule
@@ -125,6 +126,8 @@ async def process(raw,is_catalog,cfg,budget,upstream):
         await budget.settle(rid,status,tokens,model)
     except Exception:
         return error(rid,503,"budget_unavailable","结算存储失败，保留预算预留")
+    if reply[0]==422 and tokens is not None:
+        reply[1]["usage"]={"input_tokens":tokens[0],"output_tokens":tokens[1],"estimated_cost_cny":budget.cost(*tokens)/1000000}
     # Timings are response metadata only; no logging of content or credentials.
     reply[1]["timing_ms"]={"provider":upstream_ms,"processing":round((time.monotonic()-started)*1000)}
     return reply
