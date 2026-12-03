@@ -1,0 +1,56 @@
+name: Android APP live proxy connectivity (no paid AI)
+on:
+  push:
+    branches: ['qa/android-live-proxy-20261203']
+    paths: ['.github/workflows/android-live-proxy.yml']
+permissions:
+  contents: read
+jobs:
+  app-connectivity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 34]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 85a79c0238efee57d684e7e74ee1f2f64de9b94f
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build app and instrumentation APK
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          ls -l /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run real Android app networking against production
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: default
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -e
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb logcat -c
+            adb shell am instrument -w -r -e class top.haice.errorhunter.claude.LiveProxyConnectivityTest top.haice.errorhunter.claude.debug.test/androidx.test.runner.AndroidJUnitRunner | tee live-result.txt
+            adb logcat -d -s EH_LIVE_PROBE:I '*:S' | tee live-diagnostics.txt
+            grep -F 'OK (2 tests)' live-result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-android-api-${{ matrix.api }}
+          path: |
+            live-result.txt
+            live-diagnostics.txt
