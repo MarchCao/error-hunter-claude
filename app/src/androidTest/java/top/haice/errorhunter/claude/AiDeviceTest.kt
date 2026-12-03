@@ -136,6 +136,21 @@ class AiDeviceTest {
     }
 
     @Test
+    fun interruptedHealthCheckReportsPhaseAndNeverSubmitsAiRequest()=runBlocking {
+        val server=MockWebServer()
+        server.start()
+        try {
+            val settings=ProxySettings(server.url("/").toString().replace("localhost","127.0.0.1"),"b".repeat(64))
+            server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            val message=AnalysisClient().checkConnection(settings)
+            assertTrue(message.contains("健康检查"))
+            assertTrue(message.contains("未提交AI分析请求"))
+            assertEquals(1,server.requestCount)
+            assertEquals("/health",server.takeRequest().path)
+        }finally{server.shutdown()}
+    }
+
+    @Test
     fun freeConnectionCheckDistinguishesDeviceStateAndNeverUploadsImages()=runBlocking {
         val server=MockWebServer()
         server.start()
