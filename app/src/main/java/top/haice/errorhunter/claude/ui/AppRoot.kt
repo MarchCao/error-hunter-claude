@@ -170,6 +170,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onResto
                     onAdd = { nav.navigate(Routes.entry()) },
                     onQuickCapture = { camera -> nav.navigate(Routes.quickEntry(camera)) },
                     onPageIntake = { nav.navigate(Routes.PAGE_INTAKE) },
+                    onOpenRepeated = { nav.navigate(Routes.detail(it)) },
                     onStudent = onStudent,
                     onTextbooks = { nav.navigate(Routes.TEXTBOOKS) },
                     onOpenDraft = { nav.navigate(Routes.entry(it)) },

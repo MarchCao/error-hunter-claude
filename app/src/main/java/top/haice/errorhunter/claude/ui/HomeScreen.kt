@@ -35,6 +35,7 @@ fun HomeScreen(
     onOpenErrorBook: () -> Unit,
     onQuickCapture: ((Boolean) -> Unit)? = null,
     onPageIntake: (() -> Unit)? = null,
+    onOpenRepeated: ((String) -> Unit)? = null,
 ) {
     val repo = container.repository
     val drafts by remember(repo, child.id) { repo.observeDrafts(child.id) }.collectAsState(initial = emptyList())
@@ -100,7 +101,18 @@ fun HomeScreen(
                 if(a.attempts>0) {
                     Text("独立对 ${a.independent} · 提示后对 ${a.assisted} · 错 ${a.wrong} · 不会 ${a.unknown}")
                     Text("复测阶段推进 ${a.advanced} 次")
-                    if(a.repeatedQuestionFailures>0) Text("${a.repeatedQuestionFailures} 道原题反复出错，建议家长查看并诊断。",color=MaterialTheme.colorScheme.error)
+                    if(a.repeatedQuestionFailures>0) {
+                        Text("${a.repeatedQuestionFailures} 道原题在最近7天至少错／不会2次，建议查看作答记录。",color=MaterialTheme.colorScheme.error)
+                        a.repeatedExamples.forEach { item ->
+                            Column(Modifier.fillMaxWidth().then(if(onOpenRepeated!=null) Modifier.clickable{onOpenRepeated(item.questionId)} else Modifier)
+                                .padding(vertical=6.dp).testTag("home_repeated_${item.number}")) {
+                                Text("第 ${item.number} 题 · 错／不会 ${item.failureCount} 次",style=MaterialTheme.typography.bodyMedium)
+                                Text(item.stem,maxLines=2,style=MaterialTheme.typography.bodySmall)
+                                if(onOpenRepeated!=null)Text("查看错题详情及历史作答",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Text("仅显示仍在错题本中的最多3道代表题；历史出错不代表当前仍不会。",style=MaterialTheme.typography.bodySmall)
+                    }
                     Text("以上含人工登记结果，不等同于知识点掌握率。",style=MaterialTheme.typography.bodySmall)
                 }
             }

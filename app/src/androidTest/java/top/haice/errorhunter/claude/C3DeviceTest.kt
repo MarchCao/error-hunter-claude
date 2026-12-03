@@ -259,6 +259,11 @@ class C3DeviceTest {
             assertEquals(1,summary.independent)
             assertEquals(2,summary.wrong)
             assertEquals(1,summary.repeatedQuestionFailures)
+            val repeated=summary.repeatedExamples.single()
+            assertEquals(id,repeated.questionId)
+            assertEquals(1,repeated.number)
+            assertEquals("3.6÷0.4",repeated.stem)
+            assertEquals(2,repeated.failureCount)
             assertEquals(0,summary.advanced)
         }
     }
@@ -286,6 +291,7 @@ class C3DeviceTest {
             assertEquals(1,summary.wrong)
             assertEquals(1,summary.variants)
             assertEquals(1,summary.variantCorrect)
+            assertTrue(summary.repeatedExamples.isEmpty())
             assertEquals(0,summary.advanced)
             f.day(2)
             assertNull(reopened.variantFor(f.child,p.id))

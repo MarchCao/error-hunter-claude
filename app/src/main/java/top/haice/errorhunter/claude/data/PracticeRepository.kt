@@ -21,19 +21,27 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
     private fun dayBounds(today: LocalDate) = today.atStartOfDay(clock.zone).toInstant().toEpochMilli() to
         today.plusDays(1).atStartOfDay(clock.zone).toInstant().toEpochMilli()
 
+    data class RepeatedFailure(val questionId:String,val number:Int,val stem:String,val failureCount:Int,val lastFailureAt:Long)
     data class ActivitySummary(val attempts:Int,val independent:Int,val assisted:Int,val wrong:Int,val unknown:Int,
-        val paper:Int,val repeatedQuestionFailures:Int,val advanced:Int,val variants:Int,val variantCorrect:Int)
+        val paper:Int,val repeatedQuestionFailures:Int,val advanced:Int,val variants:Int,val variantCorrect:Int,val repeatedExamples:List<RepeatedFailure> = emptyList())
     /** Last seven calendar days in the family timezone. Counts are events, not skill mastery. */
     fun observeRecentActivity(childId:String,today:LocalDate=clock.today()) =
         dao.observeReviewActivity(childId,dayBounds(today.minusDays(6)).first,dayBounds(today).second).map{rows->
             val variants=rows.filter{it.eventId.startsWith("variant-v1:")}
             val originals=rows.filterNot{it.eventId.startsWith("variant-v1:")}
             val failures=originals.filter{it.result in setOf(ReviewResult.WRONG.name,ReviewResult.DONT_KNOW.name)}
+            // Only original-question attempts are counted here. A historical
+            // failure count is an observation, not a diagnosis of a skill gap.
+            val examples=failures.filter{it.displayNo!=null&&it.archivedAt==null}
+                .groupBy{it.questionId}.values.filter{it.size>=2}.map{group->
+                    val latest=group.maxBy{it.reviewedAt}
+                    RepeatedFailure(latest.questionId,checkNotNull(latest.displayNo),latest.stemText,group.size,latest.reviewedAt)
+                }.sortedWith(compareByDescending<RepeatedFailure>{it.failureCount}.thenByDescending{it.lastFailureAt}.thenBy{it.number}).take(3)
             ActivitySummary(originals.size,originals.count{it.result==ReviewResult.INDEPENDENT_CORRECT.name},
                 originals.count{it.result==ReviewResult.HINT_CORRECT.name},originals.count{it.result==ReviewResult.WRONG.name},
                 originals.count{it.result==ReviewResult.DONT_KNOW.name},originals.count{it.source==ReviewSource.PAPER.name},
                 failures.groupingBy{it.questionId}.eachCount().count{it.value>=2},
-                originals.count{it.stageAfter>it.stageBefore},variants.size,variants.count{it.result==ReviewResult.INDEPENDENT_CORRECT.name})
+                originals.count{it.stageAfter>it.stageBefore},variants.size,variants.count{it.result==ReviewResult.INDEPENDENT_CORRECT.name},examples)
         }
 
     private suspend fun choice(q: QuestionEntity, kind: PracticeKind): StudentChoice? {
