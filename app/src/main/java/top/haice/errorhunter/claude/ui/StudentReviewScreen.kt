@@ -73,7 +73,7 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
         if(current==null) {
             if(!continuous) Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 listOf(PracticeKind.SCHEDULED to "今日到期",PracticeKind.IMMEDIATE to "当天订正",PracticeKind.FREE to "自由练习").forEach{(k,label)->
-                    FilterChip(selected=kind==k,enabled=!busy,onClick={kind=k;queue=null;message="";reviewedNode=null},label={Text(label)})
+                    FilterChip(selected=kind==k,enabled=!busy,onClick={if(kind!=k){kind=k;queue=null;message="";reviewedNode=null}},label={Text(label)})
                 }
             }
             val list=queue
@@ -82,12 +82,13 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
                 if(kind==PracticeKind.SCHEDULED) {
                     Text("到期 ${list.due} 道 · 今日还可做 ${list.remaining} 道")
                     if(list.overQuota>0)Text("超出今日配额 ${list.overQuota} 道，留待以后完成")
-                    if(list.items.isEmpty())Text(list.nextDate?.let{"下次复习 $it"} ?: "今天没有需要做的题")
+                    if(list.items.isEmpty())Text(if(list.remaining==0 && list.due>0) "今日复习额度已完成，剩余题稍后安排" else list.nextDate?.let{"下次复习 $it"} ?: "今天没有需要做的题")
                 } else Text("此练习只记录结果，不推进延迟复测阶段。")
                 if(kind==PracticeKind.SCHEDULED && list.items.isNotEmpty() && (!continuous || completed<sessionTotal)) {
                     Button(enabled=!busy,onClick={run{
-                        if(!continuous){sessionTotal=list.items.size;completed=0;continuous=true}
+                        val first=!continuous
                         begin(list.items.first().id)
+                        if(first){sessionTotal=list.items.size;completed=0;continuous=true}
                     }},modifier=Modifier.fillMaxWidth().testTag("student_start_daily")) {
                         Text(if(continuous) "下一题" else "开始今日复习（${list.items.size}道）")
                     }

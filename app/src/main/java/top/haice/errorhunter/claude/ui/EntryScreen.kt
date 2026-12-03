@@ -333,6 +333,9 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
     }
     // Always reachable, even with a long AI explanation or keyboard open.
     Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
+        if (ui.analysis?.analysis?.let { it.lowConfidence || it.warnings.isNotEmpty() } == true) {
+            Text("AI有待核对提示，请检查题面和答案。",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        }
         if (!canConfirm && ui.blockers.isNotEmpty()) {
             Text("还差：${ui.blockers.first()}",style=MaterialTheme.typography.bodySmall)
         }

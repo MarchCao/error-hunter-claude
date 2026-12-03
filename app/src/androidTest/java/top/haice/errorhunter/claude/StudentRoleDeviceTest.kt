@@ -79,4 +79,57 @@ class StudentRoleDeviceTest {
             c.database.clearAllTables()
         }
     }
+    @Test fun dailyReviewUsesAutomaticGradingAndContinuesWithoutChoosingAgain() {
+        val c=app.container
+        val pin="731953"
+        assertFalse(c.parentPin.enabled())
+        c.database.clearAllTables()
+        val ids=runBlocking {
+            c.repository.seedKnowledge(c.knowledgeTree)
+            val child=c.repository.createChildIfAbsent("合成学生",1)
+            val result=listOf("0.024×35","0.028×30").map { stem ->
+                val d=c.repository.saveDraft(child.id,null,DraftInput(stemText=stem,correctAnswer="0.84",
+                    primaryNodeId="M_MUL_01")) as DraftSaveResult.Saved
+                assertTrue(c.repository.confirm(d.questionId) is ConfirmResult.Confirmed)
+                val dao=c.database.errorDao()
+                val state=checkNotNull(dao.reviewState(d.questionId))
+                assertEquals(1,dao.updateReviewState(state.copy(nextReviewDate=c.clock.today().toString())))
+                d.questionId
+            }
+            c.parentPin.change("",pin)
+            result
+        }
+        val scenario=ActivityScenario.launch(MainActivity::class.java)
+        try {
+            compose.waitEnabled("student_start_daily")
+            compose.onNodeWithTag("student_start_daily").performScrollTo().performClick()
+            compose.waitForTag("student_stem")
+            compose.onNodeWithTag("student_response").performScrollTo().performTextInput("0.084")
+            closeSoftKeyboard()
+            compose.waitEnabled("student_submit")
+            compose.onNodeWithTag("student_submit").performScrollTo().performClick()
+            compose.waitEnabled("student_auto_result")
+            compose.onAllNodesWithTag("student_result_INDEPENDENT_CORRECT").assertCountEquals(0)
+            compose.onNodeWithTag("student_auto_result").performScrollTo().performClick()
+            compose.waitEnabled("student_start_daily")
+            compose.onNodeWithTag("student_start_daily").performScrollTo().performClick()
+            compose.waitForTag("student_stem")
+            compose.onNodeWithTag("student_response").performScrollTo().performTextInput("0.840")
+            closeSoftKeyboard()
+            compose.waitEnabled("student_submit")
+            compose.onNodeWithTag("student_submit").performScrollTo().performClick()
+            compose.waitEnabled("student_auto_result")
+            compose.onNodeWithTag("student_auto_result").performScrollTo().performClick()
+            compose.waitUntil(20_000){compose.onAllNodesWithText("本轮完成 2 道",substring=true).fetchSemanticsNodes().isNotEmpty()}
+            runBlocking {
+                val stages=ids.map{checkNotNull(c.database.errorDao().reviewState(it)).stage}.sorted()
+                assertEquals(listOf(0,1),stages)
+            }
+        } finally {
+            scenario.close()
+            runBlocking {c.parentPin.disable(pin)}
+            c.database.clearAllTables()
+        }
+    }
+
 }
