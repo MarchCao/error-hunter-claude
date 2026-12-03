@@ -62,6 +62,7 @@ fun EntryScreen(
     draftId: String?,
     onBack: () -> Unit,
     onConfirmed: (questionId: String, displayNo: Int) -> Unit,
+    initialCapture: String? = null,
 ) {
     val vm: EntryViewModel = viewModel(
         key = "entry-${draftId ?: "new"}",
@@ -91,12 +92,16 @@ fun EntryScreen(
         }
         return
     }
-    key(ui.formEpoch) { EntryForm(container, ui, vm, onBack) }
+    var captureConsumed by rememberSaveable(draftId,initialCapture) { mutableStateOf(false) }
+    val capture=initialCapture?.takeIf { draftId==null && it in setOf("camera","gallery") }
+    key(ui.formEpoch) { EntryForm(container, ui, vm, onBack,
+        capture?.takeUnless{captureConsumed}, { captureConsumed=true }) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewModel, onBack: () -> Unit) {
+private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewModel, onBack: () -> Unit,
+    initialCapture:String?, onCaptureConsumed:()->Unit) {
     val init = ui.loadedForm
     // 输入框自己持有文字（rememberSaveable：旋转屏幕/被系统回收后也能恢复），每次变化同步给 ViewModel 落库。
     var stem by rememberSaveable { mutableStateOf(init.stemText) }
@@ -178,7 +183,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         EvidencePanel(container.originals, originalPaths, locked,
             onBusy = { imageBusy = it }, onPaths = {
                 originalPaths = ArrayList(it); push()
-            })
+            },initialCapture=initialCapture,onCaptureConsumed=onCaptureConsumed)
         SectionCard(title = "千问 AI 分析") {
             if (!configured) Text("AI未配置。可继续手工录入；在「我的」设置真实代理后使用。")
             else if (originalPaths.isEmpty()) Text("先拍照或从相册选图。")

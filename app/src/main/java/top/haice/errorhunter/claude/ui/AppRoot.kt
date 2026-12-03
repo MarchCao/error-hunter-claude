@@ -59,10 +59,11 @@ object Routes {
     const val BATCHES = "print-batches"
     const val TEXTBOOKS = "textbooks"
     const val BACKUP = "backup"
-    const val ENTRY = "entry?draftId={draftId}"
+    const val ENTRY = "entry?draftId={draftId}&capture={capture}"
     const val DETAIL = "detail/{questionId}"
 
     fun entry(draftId: String? = null) = if (draftId == null) "entry" else "entry?draftId=$draftId"
+    fun quickEntry(camera:Boolean) = "entry?capture="+if(camera)"camera" else "gallery"
     fun detail(questionId: String) = "detail/$questionId"
 }
 
@@ -166,6 +167,7 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onResto
                     container = container,
                     child = child,
                     onAdd = { nav.navigate(Routes.entry()) },
+                    onQuickCapture = { camera -> nav.navigate(Routes.quickEntry(camera)) },
                     onStudent = onStudent,
                     onTextbooks = { nav.navigate(Routes.TEXTBOOKS) },
                     onOpenDraft = { nav.navigate(Routes.entry(it)) },
@@ -176,12 +178,14 @@ internal fun MainNavForRole(container: AppContainer, child: ChildEntity, onResto
                 Routes.ENTRY,
                 arguments = listOf(
                     navArgument("draftId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("capture") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { backStack ->
                 EntryScreen(
                     container = container,
                     child = child,
                     draftId = backStack.arguments?.getString("draftId"),
+                    initialCapture = backStack.arguments?.getString("capture"),
                     onBack = { nav.popBackStack() },
                     onConfirmed = { _, no ->
                         nav.navigate(Routes.ERROR_BOOK) { popUpTo(Routes.HOME); launchSingleTop = true }

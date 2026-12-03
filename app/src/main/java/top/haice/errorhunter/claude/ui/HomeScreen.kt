@@ -33,6 +33,7 @@ fun HomeScreen(
     onTextbooks: () -> Unit,
     onOpenDraft: (String) -> Unit,
     onOpenErrorBook: () -> Unit,
+    onQuickCapture: ((Boolean) -> Unit)? = null,
 ) {
     val repo = container.repository
     val drafts by remember(repo, child.id) { repo.observeDrafts(child.id) }.collectAsState(initial = emptyList())
@@ -48,7 +49,11 @@ fun HomeScreen(
 
         SectionCard(title = "录入错题") {
             Text("拍照识别，核对后入库。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("home_add")) { Text("拍照／选图录错题") }
+            if(onQuickCapture!=null) {
+                Button(onClick={onQuickCapture(true)},modifier=Modifier.fillMaxWidth().testTag("home_camera")){Text("拍照录错题")}
+                OutlinedButton(onClick={onQuickCapture(false)},modifier=Modifier.fillMaxWidth().testTag("home_gallery")){Text("从相册录错题")}
+            }
+            androidx.compose.material3.TextButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("home_add")) { Text("手工录入／编辑") }
         }
 
         SectionCard(title = "未完成的草稿（${drafts.size}）") {
