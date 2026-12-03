@@ -113,3 +113,24 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code,422)
         self.assertEqual(data["error"]["code"],"incomplete_response")
         self.assertEqual(data["usage"]["estimated_cost_cny"],0.009)
+
+    async def test_arithmetic_mismatch_never_autofills_incorrect_answer(self):
+        async def inconsistent(cfg,req):
+            data=fixture()
+            a=json.loads(data["choices"][0]["message"]["content"])
+            a.update(stem_text="0.024×35=？",original_answer="0.084",correct_answer="0.084",
+                     solution_steps=["wrong"],observed_error="wrong",confidence=0.9)
+            data["choices"][0]["message"]["content"]=json.dumps(a,ensure_ascii=False)
+            return data
+        code,data=await process(json.dumps(request()).encode(),False,self.c,self.b,inconsistent)
+        self.assertEqual(code,200)
+        a=data["analysis"]
+        self.assertEqual(a["original_answer"],"0.084")
+        self.assertIsNone(a["correct_answer"])
+        self.assertIsNone(a["confidence"])
+        self.assertEqual(a["solution_steps"],[])
+        self.assertIsNone(a["observed_error"])
+        self.assertIn("程序验算",a["warnings"][-1])
+        self.assertEqual(data["usage"]["estimated_cost_cny"],0.009)
+        from ehproxy.contract import validate_response
+        self.assertEqual(validate_response(data,data["request_id"],{"n1"})["analysis"],a)
