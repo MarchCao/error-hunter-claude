@@ -1,0 +1,20 @@
+name: AI connectivity probe (no AI calls)
+on:
+  push:
+    branches: ['review/c2-family-ux-connectivity']
+    paths: ['.github/workflows/probe-ai-health.yml']
+permissions:
+  contents: read
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          code=$(curl -sS --connect-timeout 12 --max-time 25 -o "$RUNNER_TEMP/health.json" -w '%{http_code}' https://ai.haicechina.com/health)
+          echo "HTTP $code"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print({k:d.get(k) for k in ("status","mock_mode","key_configured","real_analysis_enabled","pricing_confirmed","page_analysis_enabled","model")})' "$RUNNER_TEMP/health.json"
+          test "$code" = 200
