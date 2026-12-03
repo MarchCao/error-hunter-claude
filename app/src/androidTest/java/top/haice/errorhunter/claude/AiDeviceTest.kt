@@ -136,6 +136,38 @@ class AiDeviceTest {
     }
 
     @Test
+    fun freeConnectionCheckDistinguishesDeviceStateAndNeverUploadsImages()=runBlocking {
+        val server=MockWebServer()
+        server.start()
+        try {
+            val settings=ProxySettings(server.url("/").toString().replace("localhost","127.0.0.1"),"b".repeat(64))
+            val id=FamilyActivationClient.fingerprint(settings.token)
+            val health="""{"status":"ready","mock_mode":false,"key_configured":true,"real_analysis_enabled":true,"pricing_confirmed":true,"model":"qwen3-vl-plus"}"""
+            val client=AnalysisClient()
+            for((status,expected) in listOf("active" to "设备授权正常","pending" to "等待管理员批准","missing" to "设备未登记","revoked" to "已撤销")) {
+                server.enqueue(MockResponse().setBody(health))
+                server.enqueue(MockResponse().setBody("""{"status":"$status","device_id":"$id"}"""))
+                val message=client.checkConnection(settings)
+                assertTrue(message.contains(expected))
+                assertTrue(message.contains("整页AI暂未开放"))
+                val probe=server.takeRequest()
+                assertEquals("/health",probe.path)
+                assertNull(probe.getHeader("Authorization"))
+                val device=server.takeRequest()
+                assertEquals("/v1/device/status",device.path)
+                assertEquals("{}",device.body.readUtf8())
+            }
+            server.enqueue(MockResponse().setBody(health))
+            server.enqueue(MockResponse().setBody("""{"status":"active","device_id":"wrong"}"""))
+            assertTrue(client.checkConnection(settings).contains("身份响应不匹配"))
+            server.enqueue(MockResponse().setBody(health))
+            server.enqueue(MockResponse().setResponseCode(403))
+            assertTrue(client.checkConnection(settings).contains("HTTP 403"))
+            assertEquals(12,server.requestCount)
+        } finally { server.shutdown() }
+    }
+
+    @Test
     fun clientRejectsMockWrongModelAndWrongIdAndSendsOnlyApprovedBytes() = runBlocking {
         val server = MockWebServer()
         server.start()
