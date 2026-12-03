@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import top.haice.errorhunter.claude.AppContainer
 import top.haice.errorhunter.claude.data.StudentPractice
 import top.haice.errorhunter.claude.data.StudentQueue
+import top.haice.errorhunter.claude.data.StudentVariant
 import top.haice.errorhunter.claude.data.local.ChildEntity
 import top.haice.errorhunter.claude.domain.*
 
@@ -35,10 +36,9 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
     var continuous by remember { mutableStateOf(false) }
     var completed by remember { mutableIntStateOf(0) }
     var sessionTotal by remember { mutableIntStateOf(0) }
-    var variant by remember { mutableStateOf<CalculationVariant?>(null) }
+    var variant by remember { mutableStateOf<StudentVariant?>(null) }
     var variantOpen by remember { mutableStateOf(false) }
     var variantInput by remember { mutableStateOf("") }
-    var variantChecked by remember { mutableStateOf(false) }
     LaunchedEffect(kind,refresh) {
         try {queue=repo.queue(child.id,kind)}
         catch(e:CancellationException){throw e}
@@ -56,7 +56,7 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
     }
     suspend fun begin(id:String) {
         active=repo.start(child.id,id,kind);input=active?.responseText.orEmpty();message="";reviewedNode=null
-        variant=null;variantOpen=false;variantInput="";variantChecked=false
+        variant=null;variantOpen=false;variantInput=""
     }
     suspend fun finishCurrent(current:StudentPractice,result:ReviewResult) {
         val outcome=repo.finish(child.id,current.id,result)
@@ -64,9 +64,9 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
             else "已记录本次练习，不推进正式复测"+if(outcome.suggestRestartCycle)"；请家长判断是否重启周期" else ""
         if(result==ReviewResult.DONT_KNOW) message="已记录不会做，请家长讲解。"+message
         reviewedNode=repo.completedTextbookNode(child.id,current.id)
-        variant=if(current.numericInput && result==ReviewResult.WRONG && !current.answerRevealed)
-            PracticeFeedback.variant(current.item.stem,current.answer) else null
-        variantOpen=false;variantInput="";variantChecked=false
+        variant=if(current.numericInput && outcome.history?.result==ReviewResult.WRONG && !current.answerRevealed)
+            repo.variantFor(child.id,current.id) else null
+        variantOpen=false;variantInput=""
         active=null
         if(continuous) completed++
         queue=null;refresh++
@@ -86,17 +86,17 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
                         TextButton(onClick={variantOpen=true},modifier=Modifier.testTag("student_variant_open")){Text("试一道变式题")}
                     } else {
                         Text(v.stem,style=MaterialTheme.typography.titleLarge)
-                        if(!variantChecked) {
+                        if(v.correct==null) {
                             OutlinedTextField(variantInput,{variantInput=it},label={Text("答案")},singleLine=true,
                                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
                                 modifier=Modifier.fillMaxWidth().testTag("student_variant_answer"))
-                            Button(enabled=PracticeFeedback.validNumericInput(variantInput),onClick={focus.clearFocus();variantChecked=true},
+                            Button(enabled=!busy&&PracticeFeedback.validNumericInput(variantInput),onClick={focus.clearFocus();run{variant=repo.submitVariant(child.id,v.sessionId,variantInput)}},
                                 modifier=Modifier.testTag("student_variant_submit")){Text("核对")}
                         } else {
-                            val correct=PracticeFeedback.grade(v.stem,v.answer,AnswerType.NUMERIC.name,false,variantInput)==AnswerCheck.CORRECT
-                            Text(if(correct)"变式答对了！" else "参考答案：${v.answer}。再检查小数点位置。")
+                            Text("你的作答：${v.submitted.orEmpty()}")
+                            Text(if(v.correct==true)"变式答对了！" else "参考答案：${v.reference}。再检查小数点位置。")
                         }
-                        TextButton(onClick={variant=null;variantOpen=false;variantInput="";variantChecked=false}){Text("结束巩固")}
+                        TextButton(enabled=!busy,onClick={variant=null;variantOpen=false;variantInput=""}){Text("结束巩固")}
                     }
                 }
             }

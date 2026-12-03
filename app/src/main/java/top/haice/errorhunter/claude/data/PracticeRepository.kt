@@ -11,6 +11,7 @@ import java.util.UUID
 /** The student view never contains the parent entity, answer, analysis, or evidence path. */
 data class StudentChoice(val id: String, val number: Int, val stem: String, val cleanImagePath: String?, val kind: PracticeKind)
 data class StudentQueue(val items: List<StudentChoice>, val due: Int, val remaining: Int, val overQuota: Int, val nextDate: LocalDate?)
+data class StudentVariant(val sessionId:String,val stem:String,val submitted:String?=null,val correct:Boolean?=null,val reference:String?=null)
 data class StudentPractice(val id: String, val item: StudentChoice, val hintUsed: Boolean,
     val answerRevealed: Boolean, val submitted: Boolean, val responseText: String?, val answer: String?,
     val numericInput: Boolean = false, val answerCheck: AnswerCheck = AnswerCheck.MANUAL, val hintText: String? = null)
@@ -55,6 +56,9 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
         val done = dao.formalAppDone(start,end).toSet()
         suspend fun group(q:QuestionEntity):String? {
             val node=q.primaryNodeId ?: return null
+            val observed=PracticeFeedback.observedPattern(q.stemText,q.correctAnswer,dao.firstAttempt(q.id)?.originalAnswer,
+                q.answerType,q.needsCleanImage||q.cleanImagePath!=null)
+            if(observed!=null) return "$node:observed:${observed.name}"
             val type=dao.errorSummary(q.id)?.errorType ?: return null
             if(type==ErrorType.UNKNOWN.name || type==ErrorType.OTHER.name) return null
             return "$node:$type"
@@ -162,6 +166,44 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
         }
         if(out.stateChanged) check(dao.updateReviewState(out.newState.toEntity())==1)
         return out
+    }
+
+    /** Optional same-day variant tied to a finished wrong original attempt.
+     * Reuse the FREE history format to preserve backup compatibility; the event
+     * prefix distinguishes the record. Never update state or quota for a variant.
+     */
+    private suspend fun variantSource(childId:String,sessionId:String):Pair<QuestionEntity,CalculationVariant>? {
+        val s=dao.practice(sessionId)?.takeIf{it.finished&&it.submitted&&!it.answerRevealed&&it.day==clock.today().toString()}?:return null
+        dao.historyEvent("app-practice:$sessionId")?.takeIf{it.questionId==s.questionId&&it.result==ReviewResult.WRONG.name}?:return null
+        val q=dao.question(s.questionId)?.takeIf{it.childId==childId&&it.revision==s.questionRevision&&it.archivedAt==null&&it.statusEnum()==QuestionStatus.CONFIRMED}?:return null
+        if(!PracticeFeedback.numericMode(q.stemText,q.correctAnswer,q.answerType,q.needsCleanImage||q.cleanImagePath!=null))return null
+        return q to (PracticeFeedback.variant(q.stemText,q.correctAnswer)?:return null)
+    }
+    suspend fun variantFor(childId:String,sessionId:String):StudentVariant? = db.withTransaction {
+        val (q,v)=variantSource(childId,sessionId)?:return@withTransaction null
+        val h=dao.historyEvent("variant-v1:$sessionId")
+        if(h!=null) {
+            check(h.questionId==q.id)
+            return@withTransaction StudentVariant(sessionId,v.stem,h.responseText,h.result==ReviewResult.INDEPENDENT_CORRECT.name,v.answer)
+        }
+        StudentVariant(sessionId,v.stem)
+    }
+    suspend fun submitVariant(childId:String,sessionId:String,text:String):StudentVariant = db.withTransaction {
+        require(PracticeFeedback.validNumericInput(text)){"请输入有效数字"}
+        val (q,v)=variantSource(childId,sessionId)?:error("这次巩固题已不可用")
+        val event="variant-v1:$sessionId"
+        val existing=dao.historyEvent(event)
+        if(existing!=null) {
+            check(existing.questionId==q.id)
+            return@withTransaction StudentVariant(sessionId,v.stem,existing.responseText,existing.result==ReviewResult.INDEPENDENT_CORRECT.name,v.answer)
+        }
+        val correct=PracticeFeedback.grade(v.stem,v.answer,AnswerType.NUMERIC.name,false,text)==AnswerCheck.CORRECT
+        val state=checkNotNull(dao.reviewState(q.id))
+        check(dao.insertHistoryIfAbsent(ReviewHistoryEntity(UUID.randomUUID().toString(),q.id,event,
+            ReviewSource.APP.name,PracticeKind.FREE.name,null,clock.nowMillis(),
+            if(correct)ReviewResult.INDEPENDENT_CORRECT.name else ReviewResult.WRONG.name,
+            false,false,false,text,state.stage,state.stage,state.nextReviewDate,false))!=-1L)
+        StudentVariant(sessionId,v.stem,text,correct,v.answer)
     }
 
     /** Only a finished session owned by the child may expose the associated textbook node. */

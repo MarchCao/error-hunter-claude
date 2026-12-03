@@ -5,6 +5,11 @@ import java.math.BigDecimal
 enum class AnswerCheck { CORRECT, WRONG, MANUAL }
 data class CalculationVariant(val stem:String, val answer:String)
 
+enum class ErrorPattern(val label:String) {
+    DECIMAL_TOO_SMALL("结果缩小了10的整数次幂倍"), DECIMAL_TOO_LARGE("结果扩大了10的整数次幂倍"),
+    OPPOSITE_SIGN("结果绝对值相同，符号相反");
+}
+
 /** Deliberately limited to single-operation, unit-free decimal calculation.
  * A scalar-looking answer to a word problem is not enough to infer its grading rules.
  * The reference answer is the parent-confirmed answer, not a new AI inference.
@@ -21,7 +26,8 @@ object PracticeFeedback {
         }) }
     }
     private fun parse(raw: String?): BigDecimal? {
-        val text = raw?.let(::plain) ?: return null
+        if(raw==null || raw.length>80) return null
+        val text = plain(raw)
         return if (decimal.matches(text)) text.toBigDecimalOrNull() else null
     }
 
@@ -72,6 +78,21 @@ object PracticeFeedback {
     }
 
     fun validNumericInput(value: String): Boolean = parse(value) != null
+
+    /** Observed numerical relationship, not an inference about the child's reasoning. */
+    fun observedPattern(stem:String,expected:String?,actual:String?,answerType:String,needsImage:Boolean):ErrorPattern? {
+        if(!numericMode(stem,expected,answerType,needsImage)) return null
+        val e=parse(expected)?:return null
+        val a=parse(actual)?:return null
+        if(e.signum()==0 || a.signum()==0 || e.compareTo(a)==0) return null
+        if(e.negate().compareTo(a)==0) return ErrorPattern.OPPOSITE_SIGN
+        if(e.signum()!=a.signum()) return null
+        for(n in 1..6) {
+            if(e.movePointLeft(n).compareTo(a)==0) return ErrorPattern.DECIMAL_TOO_SMALL
+            if(e.movePointRight(n).compareTo(a)==0) return ErrorPattern.DECIMAL_TOO_LARGE
+        }
+        return null
+    }
 
     /** Curated general-method cues only; no raw AI advice, child evidence or answer is exposed. */
     fun hint(node: String?): String = when (node) {
