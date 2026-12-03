@@ -3,6 +3,7 @@
  "note": "合成契约样例，非真实模型输出；仅用于契约测试。",
  "files": [
   "accept_all_nullable_null.json",
+  "accept_auxiliary_degraded.json",
   "accept_confidence_one.json",
   "accept_confidence_zero.json",
   "accept_math_less_than_not_html.json",

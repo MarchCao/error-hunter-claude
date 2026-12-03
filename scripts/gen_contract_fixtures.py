@@ -140,6 +140,9 @@ emit("accept_no_candidates_no_primary", "没有合适节点：candidates 空、p
 emit("accept_mock_only_when_debug_allows", "仅当 debug/test 配置 allow_mock 时接受 mock 来源", request(allow_mock=True),
      mutated(Q2, fn_env=lambda e: e.update(source="mock", provider="mock")), "accept", "mock_allowed_in_debug")
 
+emit("accept_auxiliary_degraded", "合成 Q2：供应商辅助字段降级后，公共响应仍满足严格契约", request(),
+     mutated(Q2, fn_an=lambda a: a.update(solution_steps=[], confidence=None, warnings=a["warnings"]+["AI解题步骤过多，未采用步骤；请核对答案","AI置信度范围异常，未采用；请人工核对"])), "accept", "auxiliary_degraded")
+
 # ---------- reject（每个只破坏一条规则） ----------
 R = []
 
