@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class AnalysisClient {
+class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(95, TimeUnit.SECONDS).callTimeout(100, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
@@ -90,7 +90,7 @@ class AnalysisClient {
     }
 
     suspend fun analyze(settings: ProxySettings, requestId: String, tree: KnowledgeTree,
-        images: List<ByteArray>): Result {
+        images: List<ByteArray>, repeatApproved: Boolean = false): Result {
         require(images.size in 1..2 && images.all { it.size in 1..3 * 1024 * 1024 } &&
             images.sumOf { it.size.toLong() } <= 5L * 1024 * 1024) { "上传图片超过代理大小限制，未发送" }
         val started = android.os.SystemClock.elapsedRealtime()
@@ -118,6 +118,7 @@ class AnalysisClient {
                 .put("grade", 5).put("knowledge_tree_version", tree.version).put("images", encoded)
                 .put("candidate_nodes", candidates).put("parent_note", "").toString()
         }
+        recentGuard?.claim(images, repeatApproved)
         val reply = request(Request.Builder().url("$base/v1/analyze")
             .header("Authorization", "Bearer " + settings.token)
             .post(body.toRequestBody("application/json".toMediaType())).build())

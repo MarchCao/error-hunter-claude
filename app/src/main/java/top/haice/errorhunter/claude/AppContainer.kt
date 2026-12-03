@@ -19,7 +19,8 @@ class AppContainer(private val context: Context) {
     val contextForPdf: Context get() = context.applicationContext
     val cleanImages: CleanImageStore by lazy { CleanImageStore(context) }
     val proxySettings: ProxySettingsStore by lazy { ProxySettingsStore(context) }
-    val analysisClient: AnalysisClient by lazy { AnalysisClient() }
+    val recentAnalysis by lazy { top.haice.errorhunter.claude.data.RecentAnalysisGuard(context) }
+    val analysisClient: AnalysisClient by lazy { AnalysisClient(recentAnalysis) }
     val originals: EvidenceStore by lazy { EvidenceStore(context) }
     val repository: ErrorRepository by lazy { ErrorRepository(database, clock, cleanImages = cleanImages, originals = originals) }
     private val recoveryMutex = kotlinx.coroutines.sync.Mutex()

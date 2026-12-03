@@ -176,7 +176,7 @@ class EntryViewModel(
     }
 
     /** UI sends only the exact, explicitly previewed JPEG byte arrays. No automatic invocation or retry. */
-    fun analyze(container: AppContainer, paths: List<String>, copies: List<ByteArray>) {
+    fun analyze(container: AppContainer, paths: List<String>, copies: List<ByteArray>, repeatApproved: Boolean = false) {
         if (_ui.value.analyzing || _ui.value.confirming || _ui.value.loading || _ui.value.leaving) {
             reportNotSent(); return
         }
@@ -198,7 +198,7 @@ class EntryViewModel(
                 }
                 val active = checkNotNull(ticket)
                 _ui.update { it.copy(status = QuestionStatus.ANALYZING) }
-                val result = container.analysisClient.analyze(settings, active.requestId, tree, copies)
+                val result = container.analysisClient.analyze(settings, active.requestId, tree, copies, repeatApproved)
                 withContext(NonCancellable) {
                     val snap = repo.completeAnalysis(active, result.responseJson)
                     latest = snap.input
