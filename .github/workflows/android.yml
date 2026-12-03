@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # PR 默认 checkout 的是 merge 提交；这里固定为被测的 head 提交，APK 内嵌的 SHA 才与 PR 页面一致
-          ref: c783518ca5e213892b1140ba603ddde3324bfa59
+          ref: 924c19bcd401f04bff44ced85167558c205c961d
           fetch-depth: 0
 
       - id: meta
@@ -159,14 +159,14 @@ jobs:
   emulator:
     name: 模拟器：设备测试 + 杀进程重启
     needs: build
-    if: ${{ always() && needs.build.outputs.sha != '' }}
+    if: ${{ needs.build.result == 'success' && needs.build.outputs.sha != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: c783518ca5e213892b1140ba603ddde3324bfa59
+          ref: 924c19bcd401f04bff44ced85167558c205c961d
 
       - uses: actions/download-artifact@v4
         with:
@@ -210,14 +210,14 @@ jobs:
   api24:
     name: Android 7 API24：PIN / 教材 / 加密备份 / 卸载重装
     needs: build
-    if: ${{ always() && needs.build.outputs.sha != '' }}
+    if: ${{ needs.build.result == 'success' && needs.build.outputs.sha != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: c783518ca5e213892b1140ba603ddde3324bfa59
+          ref: 924c19bcd401f04bff44ced85167558c205c961d
       - uses: actions/download-artifact@v4
         with:
           name: apk-and-reports
@@ -260,7 +260,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5f6509421460817f4ada92424459a70f00b7aac9
+          ref: ed6b2548d03e07ad9ef223bc9aa78a977c98b194
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
