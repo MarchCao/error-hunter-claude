@@ -207,8 +207,9 @@ class UploadReviewDeviceTest {
         assertNull(UploadCrop.fromRectangle(Float.NaN,0f,1f,1f,0))
         assertEquals(edge,UploadCrop.fromRectangle(.45f,.95f,.02f,.75f,0))
         var calls=0
+        var sent:ByteArray?=null
         compose.setContent {
-            UploadReviewDialog(store,listOf(path),onDismiss={},onSend={_,_,_->calls++})
+            UploadReviewDialog(store,listOf(path),onDismiss={},onSend={_,bytes,_->calls++;sent=bytes.single()})
         }
         waitEnabled("upload_review_0")
         compose.onNodeWithTag("upload_review_0").performClick()
@@ -217,7 +218,10 @@ class UploadReviewDeviceTest {
         waitEnabled("upload_send")
         compose.onNodeWithTag("upload_edit_0").performClick()
         compose.onNodeWithTag("upload_rectangle_0").performScrollTo().performClick()
-        compose.waitUntil(20_000){compose.onAllNodesWithTag("rectangle_crop_canvas").fetchSemanticsNodes().isNotEmpty()}
+        // Check the editor itself, then require an actual successfully decoded canvas.
+        compose.waitUntil(20_000){compose.onAllNodesWithTag("rectangle_crop_dialog",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+        waitEnabled("rectangle_crop_apply")
+        compose.onNodeWithTag("rectangle_crop_canvas",useUnmergedTree=true).assertIsDisplayed()
         // Explicitly applying even an unchanged rectangle invalidates approval.
         compose.onNodeWithTag("rectangle_crop_apply").performClick()
         waitEnabled("upload_review_0")
@@ -226,6 +230,32 @@ class UploadReviewDeviceTest {
         waitEnabled("upload_consent")
         compose.onNodeWithTag("upload_consent").assertIsOff()
         compose.runOnIdle{assertEquals(0,calls)}
+        // Reopen and really drag a new rectangle, then verify exact sent bytes.
+        compose.onNodeWithTag("upload_rectangle_0").performScrollTo().performClick()
+        waitEnabled("rectangle_crop_apply")
+        compose.onNodeWithTag("rectangle_crop_canvas",useUnmergedTree=true).performTouchInput {
+            swipe(androidx.compose.ui.geometry.Offset(width*.25f,height*.25f),
+                  androidx.compose.ui.geometry.Offset(width*.70f,height*.75f),durationMillis=500)
+        }
+        waitEnabled("rectangle_crop_apply")
+        compose.onNodeWithTag("rectangle_crop_apply").performClick()
+        waitEnabled("upload_review_0")
+        compose.onNodeWithTag("upload_send").assertIsNotEnabled()
+        compose.onNodeWithTag("upload_review_0").performClick()
+        waitEnabled("upload_consent")
+        compose.onNodeWithTag("upload_consent").assertIsOff()
+        compose.onNodeWithTag("upload_consent").performClick()
+        waitEnabled("upload_send")
+        compose.onNodeWithTag("upload_send").performClick()
+        compose.runOnIdle {
+            assertEquals(1,calls)
+            val actual=checkNotNull(sent)
+            val full=runBlocking { store.uploadCopy(path,UploadCrop()) }
+            assertFalse("drag must change the actual uploaded JPEG",full.contentEquals(actual))
+            val dimensions=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeByteArray(actual,0,actual.size,dimensions)
+            assertTrue(dimensions.outWidth in 1..1000 && dimensions.outHeight in 1..1599)
+        }
     }
 
 }

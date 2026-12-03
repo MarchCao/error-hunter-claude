@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -56,14 +58,14 @@ internal fun RectangleCropDialog(store:EvidenceStore,path:String,initial:UploadC
     }
     val selected=UploadCrop.fromRectangle(start.x,start.y,end.x,end.y,initial.rotation)
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding().testTag("rectangle_crop_dialog")) {
             Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("框选一道错题",style=MaterialTheme.typography.titleLarge)
                 Text("在整张原图上拖出矩形，尽量包括题干与孩子作答。原图不会改变。")
                 Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                     val b=bitmap
                     if(b==null) {
-                        if(failed)Text("无法读取图片，请取消后重新选择。") else CircularProgressIndicator()
+                        if(failed)Text("无法读取图片，请取消后重新选择。",modifier=Modifier.testTag("rectangle_crop_failed")) else CircularProgressIndicator()
                     } else {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val w=constraints.maxWidth.toFloat()
@@ -76,7 +78,7 @@ internal fun RectangleCropDialog(store:EvidenceStore,path:String,initial:UploadC
                             if(iw>0&&ih>0) {
                                 fun normalized(p:Offset)=Offset(((p.x-ox)/iw).coerceIn(0f,1f),((p.y-oy)/ih).coerceIn(0f,1f))
                                 Image(b.asImageBitmap(),contentDescription="完整原图",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-                                Canvas(Modifier.fillMaxSize().testTag("rectangle_crop_canvas").pointerInput(b,w,h) {
+                                Canvas(Modifier.fillMaxSize().testTag("rectangle_crop_canvas").semantics { contentDescription="拖动框选区域" }.pointerInput(b,w,h) {
                                     detectDragGestures(onDragStart={p->
                                         start=normalized(p);end=start;dragging=true
                                     },onDragEnd={dragging=false},onDragCancel={dragging=false;start=Offset(initial.left,initial.top);end=Offset(1f-initial.right,1f-initial.bottom)}) { change,_ ->

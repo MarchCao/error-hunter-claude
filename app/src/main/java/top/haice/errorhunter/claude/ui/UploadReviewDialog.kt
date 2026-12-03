@@ -121,11 +121,15 @@ internal fun UploadReviewDialog(
     fun edit(crop: UploadCrop) {
         invalidate(path)
         crops = crops + (path to crop)
+        // Applying an identical crop still invalidates approval and needs new bytes.
+        retry += 1
     }
     fun select(i: Int) {
         if (!dragging && !submitted) { index = i; expanded = false }
     }
-    Dialog(onDismissRequest = { if (!submitted) onDismiss() },
+    // Do not stack two full-screen platform dialogs. Keep state in this
+    // composable while the crop editor temporarily owns the window.
+    if (!rectangleOpen) Dialog(onDismissRequest = { if (!submitted) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -165,7 +169,7 @@ internal fun UploadReviewDialog(
                     }
                     if (expanded) {
                         TextButton(enabled=!submitted&&!dragging,onClick={rectangleOpen=true},
-                            modifier=Modifier.testTag("upload_rectangle_$index")){Text("在完整原图上拖框选题")}
+                            modifier=Modifier.fillMaxWidth().testTag("upload_rectangle_$index")){Text("在完整原图上拖框选题")}
                         Row {
                             TextButton(enabled = !dragging && !submitted, onClick = {
                                 val old = crops.getValue(path)
