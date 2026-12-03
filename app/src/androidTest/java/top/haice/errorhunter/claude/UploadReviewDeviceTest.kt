@@ -82,6 +82,43 @@ class UploadReviewDeviceTest {
         compose.onNodeWithTag("upload_send").assertIsNotEnabled()
     }
 
+    @Test fun authorizedFamilySingleImageSendsOnlyAfterExplicitActionWithoutRepeatedConsent() {
+        val path=photo(Color.GREEN)
+        val expected=runBlocking{store.uploadCopy(path,UploadCrop())}
+        var calls=0
+        compose.setContent{
+            UploadReviewDialog(store,listOf(path),onDismiss={},familyAuthorized=true,
+                onSend={ids,bytes,repeated->
+                    assertEquals(listOf(path),ids)
+                    assertFalse(repeated)
+                    assertArrayEquals(expected,bytes.single())
+                    calls++
+                })
+        }
+        waitEnabled("upload_send")
+        compose.onNodeWithTag("upload_consent").assertDoesNotExist()
+        compose.runOnIdle{assertEquals(0,calls)}
+        compose.onNodeWithTag("upload_send").performClick()
+        compose.runOnIdle{assertEquals(1,calls)}
+        compose.onNodeWithTag("upload_send").assertIsNotEnabled()
+    }
+
+    @Test fun authorizedFamilyRepeatStillRequiresExplicitApproval() {
+        val path=photo(Color.BLUE)
+        var calls=0
+        compose.setContent {
+            UploadReviewDialog(store,listOf(path),onDismiss={},familyAuthorized=true,
+                recentCheck={true},onSend={_,_,repeat->assertTrue(repeat);calls++})
+        }
+        waitEnabled("upload_repeat_consent")
+        compose.onNodeWithTag("upload_send").assertIsNotEnabled()
+        compose.runOnIdle{assertEquals(0,calls)}
+        compose.onNodeWithTag("upload_repeat_consent").performClick()
+        waitEnabled("upload_send")
+        compose.onNodeWithTag("upload_send").performClick()
+        compose.runOnIdle{assertEquals(1,calls)}
+    }
+
     @Test fun rotationInvalidatesConsentAndNewPreviewMustBeApproved() {
         val path = photo(Color.GREEN)
         val expected = runBlocking { store.uploadCopy(path, UploadCrop(rotation = 90)) }
