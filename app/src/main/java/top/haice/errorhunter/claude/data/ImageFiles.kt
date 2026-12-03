@@ -28,9 +28,13 @@ internal object ImageFiles {
                     8 -> setRotate(-90f)
                 }
             }
-            val bitmap = if (matrix.isIdentity) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-            if (bitmap !== decoded) decoded.recycle()
-            return bitmap
+            if (matrix.isIdentity) return decoded
+            var transformed: Bitmap? = null
+            try {
+                val result = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                transformed = result
+                return result
+            } finally { if (transformed !== decoded) decoded.recycle() }
     }
 
     fun png(bitmap: Bitmap, target: File) {

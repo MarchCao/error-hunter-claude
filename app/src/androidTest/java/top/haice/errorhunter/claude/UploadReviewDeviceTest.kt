@@ -26,9 +26,9 @@ class UploadReviewDeviceTest {
     private val store by lazy { EvidenceStore(context) }
     private val originals = mutableListOf<String>()
 
-    private fun photo(color: Int): String = runBlocking {
+    private fun photo(color: Int, width: Int = 320, height: Int = 180): String = runBlocking {
         val f = File.createTempFile("synthetic-upload-review", ".jpg", context.cacheDir)
-        val b = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+        val b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
             b.eraseColor(color)
             f.outputStream().use { check(b.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
@@ -43,7 +43,7 @@ class UploadReviewDeviceTest {
     }
 
     @Test fun defaultPreviewIsAutomaticAndConsentIsRequiredForExactOrderedCopies() {
-        val paths = listOf(photo(Color.RED), photo(Color.BLUE))
+        val paths = listOf(photo(Color.RED,1600,300), photo(Color.BLUE,2000,3000))
         val expected = runBlocking { paths.map { store.uploadCopy(it, UploadCrop()) } }
         var calls = 0
         var sent: List<ByteArray>? = null
@@ -113,4 +113,63 @@ class UploadReviewDeviceTest {
         compose.onNodeWithTag("upload_cancel").performClick()
         compose.runOnIdle { assertFalse(open.value); assertEquals(0, sends) }
     }
+    @Test fun galleryCallbackEnablesAnalyzeInCurrentEntryAndCancelDoesNotCallProxy() {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.start()
+        val app: ErrorHunterApp = ApplicationProvider.getApplicationContext()
+        val container = app.container
+        val oldSettings = runBlocking { runCatching { container.proxySettings.load() }.getOrNull() }
+        val input = File.createTempFile("synthetic-gallery", ".jpg", context.cacheDir)
+        val bitmap = Bitmap.createBitmap(1600, 300, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.YELLOW)
+            input.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+        } finally { bitmap.recycle() }
+        val registry = object : androidx.activity.result.ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int,
+                contract: androidx.activity.result.contract.ActivityResultContract<I, O>, inputValue: I,
+                options: androidx.core.app.ActivityOptionsCompat?) {
+                check(contract is androidx.activity.result.contract.ActivityResultContracts.GetContent)
+                dispatchResult(requestCode, android.app.Activity.RESULT_OK,
+                    android.content.Intent().setData(Uri.fromFile(input)))
+            }
+        }
+        val owner = object : androidx.activity.result.ActivityResultRegistryOwner {
+            override val activityResultRegistry = registry
+        }
+        val visible = mutableStateOf(true)
+        try {
+            val child = runBlocking {
+                container.repository.seedKnowledge(container.knowledgeTree)
+                container.proxySettings.save(server.url("/").toString().replace("localhost","127.0.0.1"),
+                    "synthetic-gallery-token",true)
+                container.repository.createChildIfAbsent("合成",1)
+            }
+            compose.setContent {
+                if (visible.value) androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.activity.compose.LocalActivityResultRegistryOwner provides owner
+                ) {
+                    top.haice.errorhunter.claude.ui.EntryScreen(container,child,null,{}, { _, _ -> })
+                }
+            }
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("entry_analyze").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("entry_analyze").assertIsNotEnabled()
+            compose.onNodeWithTag("evidence_gallery").performScrollTo().performClick()
+            waitEnabled("entry_analyze")
+            compose.onNodeWithTag("entry_analyze").performScrollTo().performClick()
+            waitEnabled("upload_review_0")
+            compose.onNodeWithTag("upload_consent").assertIsNotEnabled()
+            compose.onNodeWithTag("upload_cancel").performClick()
+            assertEquals(0,server.requestCount)
+        } finally {
+            compose.runOnIdle { visible.value = false }
+            runBlocking {
+                if (oldSettings != null) container.proxySettings.save(oldSettings.baseUrl,oldSettings.token,true)
+                else container.proxySettings.clear()
+            }
+            input.delete()
+            server.shutdown()
+        }
+    }
+
 }

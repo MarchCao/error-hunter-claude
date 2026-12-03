@@ -182,13 +182,13 @@ internal fun UploadReviewDialog(
                 }
                 if (!sizeOk) Text("两张图合计超过5MB，请裁剪后再发送。", color = MaterialTheme.colorScheme.error)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = agree, enabled = allReviewed && sizeOk && !submitted && !dragging,
+                    Checkbox(checked = agree, enabled = ready && allReviewed && sizeOk && !submitted && !dragging,
                         onCheckedChange = { agree = it }, modifier = Modifier.testTag("upload_consent"))
                     Text("我是监护人，同意本次发送并了解供应商政策与费用。")
                 }
-                Button(enabled = allReviewed && sizeOk && agree && !submitted && !dragging, onClick = {
+                Button(enabled = ready && allReviewed && sizeOk && agree && !submitted && !dragging, onClick = {
                     val snapshot = paths.mapNotNull { prepared[it] }
-                    if (!submitted && agree && !dragging && snapshot.size == paths.size &&
+                    if (!submitted && agree && !dragging && !failure && preview != null && snapshot.size == paths.size &&
                         snapshot.sumOf { it.jpeg.size.toLong() } <= 5L * 1024 * 1024 &&
                         snapshot.all { it.spec.crop == crops.getValue(it.spec.path) && reviewed[it.spec.path] === it }) {
                         submitted = true
