@@ -50,6 +50,10 @@ fun HomeScreen(
 
         Text("数学 · 五年级${if (child.term == 1) "上册" else "下册"} · 苏教版知识体系", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("home_subject"))
 
+        // Keep the persisted count visible on compact screens without scrolling.
+        Text("已入库 $confirmedCount 道", style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("home_confirmed_count"))
+
         SectionCard(title = "录入错题") {
             Text("拍照识别，核对后入库。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if(onQuickCapture!=null) {
@@ -84,7 +88,6 @@ fun HomeScreen(
         }
 
         SectionCard(title = "错题本") {
-            Text("已入库 $confirmedCount 道", modifier = Modifier.testTag("home_confirmed_count"))
             OutlinedButton(onClick = onOpenErrorBook, modifier = Modifier.fillMaxWidth().testTag("home_open_errorbook")) {
                 Text("打开错题本")
             }

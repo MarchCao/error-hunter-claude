@@ -114,6 +114,10 @@ class RestartPersistenceTest {
         compose.waitForTag("home_greeting")
         compose.onAllNodesWithTag("onboarding_title").assertCountEquals(0)
         compose.onNodeWithTag("home_greeting").assertTextContains("测试孩子", substring = true)
+        // Room flow initially emits the placeholder count; await the actual persisted value.
+        compose.waitUntil(20_000) {
+            runCatching { compose.onNodeWithTag("home_confirmed_count").assertTextEquals("已入库 1 道") }.isSuccess
+        }
         compose.onNodeWithTag("home_confirmed_count").assertTextEquals("已入库 1 道")
         compose.onNodeWithTag("nav_errorbook").performClick()
         compose.waitForTag("errorbook_row")
