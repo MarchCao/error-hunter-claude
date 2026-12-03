@@ -22,16 +22,18 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
         today.plusDays(1).atStartOfDay(clock.zone).toInstant().toEpochMilli()
 
     data class ActivitySummary(val attempts:Int,val independent:Int,val assisted:Int,val wrong:Int,val unknown:Int,
-        val paper:Int,val repeatedQuestionFailures:Int,val advanced:Int)
+        val paper:Int,val repeatedQuestionFailures:Int,val advanced:Int,val variants:Int,val variantCorrect:Int)
     /** Last seven calendar days in the family timezone. Counts are events, not skill mastery. */
     fun observeRecentActivity(childId:String,today:LocalDate=clock.today()) =
         dao.observeReviewActivity(childId,dayBounds(today.minusDays(6)).first,dayBounds(today).second).map{rows->
-            val failures=rows.filter{it.result in setOf(ReviewResult.WRONG.name,ReviewResult.DONT_KNOW.name)}
-            ActivitySummary(rows.size,rows.count{it.result==ReviewResult.INDEPENDENT_CORRECT.name},
-                rows.count{it.result==ReviewResult.HINT_CORRECT.name},rows.count{it.result==ReviewResult.WRONG.name},
-                rows.count{it.result==ReviewResult.DONT_KNOW.name},rows.count{it.source==ReviewSource.PAPER.name},
+            val variants=rows.filter{it.eventId.startsWith("variant-v1:")}
+            val originals=rows.filterNot{it.eventId.startsWith("variant-v1:")}
+            val failures=originals.filter{it.result in setOf(ReviewResult.WRONG.name,ReviewResult.DONT_KNOW.name)}
+            ActivitySummary(originals.size,originals.count{it.result==ReviewResult.INDEPENDENT_CORRECT.name},
+                originals.count{it.result==ReviewResult.HINT_CORRECT.name},originals.count{it.result==ReviewResult.WRONG.name},
+                originals.count{it.result==ReviewResult.DONT_KNOW.name},originals.count{it.source==ReviewSource.PAPER.name},
                 failures.groupingBy{it.questionId}.eachCount().count{it.value>=2},
-                rows.count{it.stageAfter>it.stageBefore})
+                originals.count{it.stageAfter>it.stageBefore},variants.size,variants.count{it.result==ReviewResult.INDEPENDENT_CORRECT.name})
         }
 
     private suspend fun choice(q: QuestionEntity, kind: PracticeKind): StudentChoice? {

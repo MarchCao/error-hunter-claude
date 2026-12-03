@@ -105,7 +105,12 @@ fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit
                     val type = d.errorCard?.errorType?.let { runCatching { ErrorType.valueOf(it) }.getOrNull() }
                     LabeledValue("错误类型", type?.label, tag = "detail_error_type")
                     LabeledValue("错在哪里", d.errorCard?.observedError, tag = "detail_error_note")
-                    d.errorCard?.possibleCause?.let { LabeledValue("可能原因", it) }
+                    top.haice.errorhunter.claude.domain.PracticeFeedback.observedPattern(q.stemText,q.correctAnswer,d.attempt?.originalAnswer,
+                        q.answerType,q.needsCleanImage||q.cleanImagePath!=null)?.let {
+                        LabeledValue("程序核对的错误现象",it.label)
+                        Text("仅由题干和两份答案计算得出，不能证明孩子为什么出错。",style=MaterialTheme.typography.bodySmall)
+                    }
+                    d.errorCard?.possibleCause?.let { LabeledValue("可能原因（尚待验证）", it) }
                     d.errorCard?.correctAction?.let { LabeledValue("下次怎么做", it) }
                     Text(
                         if (d.errorCard?.model != null) "AI辅助来源：${d.errorCard.model} · ${d.errorCard.promptVersion}；家长已核对当前内容。" else "这张卡片来自家长手工录入。",
@@ -144,7 +149,8 @@ fun DetailScreen(container: AppContainer, questionId: String, onBack: () -> Unit
                         d.history.forEachIndexed { i, h ->
                             val kind = runCatching { PracticeKind.valueOf(h.practiceKind) }.getOrDefault(PracticeKind.FREE)
                             Text(
-                                stamp.format(Instant.ofEpochMilli(h.reviewedAt)) + "　" + Labels.history(kind, h.result),
+                                stamp.format(Instant.ofEpochMilli(h.reviewedAt)) + "　" +
+                                    (if(h.eventId.startsWith("variant-v1:")) ("变式巩固 · "+if(h.result=="INDEPENDENT_CORRECT") "答对" else "答错") else Labels.history(kind,h.result)),
                                 modifier = Modifier.testTag("detail_history_$i"),
                             )
                         }

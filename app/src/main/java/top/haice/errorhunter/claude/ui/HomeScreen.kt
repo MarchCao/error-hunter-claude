@@ -89,6 +89,7 @@ fun HomeScreen(
         activity?.let { a ->
             SectionCard(title="最近7天复习记录") {
                 Text(if(a.attempts==0)"尚无复习记录" else "共 ${a.attempts} 次作答 · 纸面 ${a.paper} 次")
+                if(a.variants>0) Text("额外变式：${a.variantCorrect}/${a.variants} 道答对（不计入原题晋级）")
                 if(a.attempts>0) {
                     Text("独立对 ${a.independent} · 提示后对 ${a.assisted} · 错 ${a.wrong} · 不会 ${a.unknown}")
                     Text("复测阶段推进 ${a.advanced} 次")
