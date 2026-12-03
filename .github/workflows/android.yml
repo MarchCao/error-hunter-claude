@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # PR 默认 checkout 的是 merge 提交；这里固定为被测的 head 提交，APK 内嵌的 SHA 才与 PR 页面一致
-          ref: 924c19bcd401f04bff44ced85167558c205c961d
+          ref: ffeb84d1958e338728d2637bd6e23912b61dc9aa
           fetch-depth: 0
 
       - id: meta
@@ -166,7 +166,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 924c19bcd401f04bff44ced85167558c205c961d
+          ref: ffeb84d1958e338728d2637bd6e23912b61dc9aa
 
       - uses: actions/download-artifact@v4
         with:
@@ -217,7 +217,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 924c19bcd401f04bff44ced85167558c205c961d
+          ref: ffeb84d1958e338728d2637bd6e23912b61dc9aa
       - uses: actions/download-artifact@v4
         with:
           name: apk-and-reports
