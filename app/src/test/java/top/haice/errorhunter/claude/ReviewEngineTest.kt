@@ -305,4 +305,18 @@ class ReviewEngineTest {
         assertTrue(q.items.isEmpty()); assertNull(q.nextReviewDate)
         assertNotNull(q)
     }
+    @Test fun diversityNeverMarksUnselectedQuestionsMasteredOrSkipsMuchOlderDueItems() {
+        val today=java.time.LocalDate.of(2026,1,10)
+        fun c(id:String,overdue:Long,group:String)=QueueCandidate(id,
+            ReviewEngine.initialState(id,today.minusDays(overdue+1)),0L,group)
+        val items=listOf(c("a",3,"mul"),c("b",3,"mul"),c("c",2,"div"),c("d",0,"area"))
+        val q=ReviewQueue.build(items,today,0)
+        assertEquals(listOf("a","c","b"),q.items.map{it.questionId})
+        assertEquals(4,q.totalDue)
+        assertEquals(1,q.overQuota)
+        assertTrue(items.all{it.state.stage==0})
+        val next=ReviewQueue.build(items.drop(1),today,1,groupsAlreadyPracticed=setOf("mul"))
+        assertEquals(listOf("c","b"),next.items.map{it.questionId})
+    }
+
 }

@@ -39,10 +39,18 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
             return@withTransaction StudentQueue(items, 0, 0, 0, null)
         }
         val done = dao.formalAppDone(start,end).toSet()
-        val candidates = qs.filter { it.id in choices && it.id !in done }.mapNotNull { q ->
-            dao.reviewState(q.id)?.toDomain()?.let { QueueCandidate(q.id,it,q.createdAt) }
+        suspend fun group(q:QuestionEntity):String? {
+            val node=q.primaryNodeId ?: return null
+            val type=dao.errorSummary(q.id)?.errorType ?: return null
+            if(type==ErrorType.UNKNOWN.name || type==ErrorType.OTHER.name) return null
+            return "$node:$type"
         }
-        val daily = ReviewQueue.build(candidates,today,dao.formalAppCount(childId,start,end))
+        val groupsDone=qs.filter{it.id in done}.mapNotNull{group(it)}.toSet()
+        val candidates = qs.filter { it.id in choices && it.id !in done }.mapNotNull { q ->
+            val category=group(q)
+            dao.reviewState(q.id)?.toDomain()?.let { QueueCandidate(q.id,it,q.createdAt,category) }
+        }
+        val daily = ReviewQueue.build(candidates,today,dao.formalAppCount(childId,start,end),groupsAlreadyPracticed=groupsDone)
         StudentQueue(daily.items.mapNotNull { choices[it.questionId] },daily.totalDue,daily.quotaRemaining,daily.overQuota,daily.nextReviewDate)
     }
 

@@ -8,4 +8,6 @@ data class ErrorBookRow(
     val nodeName: String?,
     val nextReviewDate: String?,
     val reviewStatus: String?,
+    val nodeId: String? = null,
+    val errorType: String? = null,
 )

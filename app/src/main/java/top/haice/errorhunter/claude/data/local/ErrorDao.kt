@@ -83,10 +83,12 @@ interface ErrorDao {
     /** 错题本列表：题目 + 主知识点名 + 下次复习日期，一次查询。 */
     @Query(
         "SELECT q.id AS questionId, q.displayNo AS displayNo, q.stemText AS stemText, " +
-            "n.name AS nodeName, r.nextReviewDate AS nextReviewDate, r.status AS reviewStatus " +
+            "n.name AS nodeName, r.nextReviewDate AS nextReviewDate, r.status AS reviewStatus, " +
+            "q.primaryNodeId AS nodeId, e.errorType AS errorType " +
             "FROM question q " +
             "LEFT JOIN knowledge_node n ON n.id = q.primaryNodeId " +
             "LEFT JOIN review_state r ON r.questionId = q.id " +
+            "LEFT JOIN error_summary e ON e.questionId = q.id " +
             "WHERE q.childId = :childId AND q.status = 'CONFIRMED' AND q.archivedAt IS NULL " +
             "ORDER BY q.displayNo DESC",
     )

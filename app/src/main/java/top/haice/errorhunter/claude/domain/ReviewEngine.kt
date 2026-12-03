@@ -226,6 +226,7 @@ data class QueueCandidate(
     val questionId: String,
     val state: ReviewState,
     val createdAtMillis: Long,
+    val practiceGroup: String? = null,
 )
 
 data class DailyQueue(
@@ -254,6 +255,7 @@ object ReviewQueue {
         today: LocalDate,
         appFormalDoneToday: Int,
         limit: Int = DAILY_LIMIT,
+        groupsAlreadyPracticed: Set<String> = emptySet(),
     ): DailyQueue {
         val due = candidates
             .filter { ReviewEngine.isDue(it.state, today) }
@@ -263,7 +265,25 @@ object ReviewQueue {
                     .thenBy { it.questionId },
             )
         val remaining = (limit - appFormalDoneToday).coerceAtLeast(0)
-        val items = due.take(remaining)
+        // Spread the daily sample across known knowledge/error categories when
+        // dates are close. Preserve oldest-first service: never skip the oldest
+        // candidate, and never skip a question by more than one overdue day.
+        // This is selection diversity, NOT evidence of a shared diagnosed cause.
+        val pool = due.toMutableList()
+        val seen = groupsAlreadyPracticed.toMutableSet()
+        val items = buildList {
+            while (size < remaining && pool.isNotEmpty()) {
+                val oldest = pool.first()
+                val index = if (isEmpty() && groupsAlreadyPracticed.isEmpty()) 0 else
+                    pool.indexOfFirst { c ->
+                        ReviewEngine.overdueDays(oldest.state,today)-ReviewEngine.overdueDays(c.state,today)<=1 &&
+                            c.practiceGroup!=null && c.practiceGroup !in seen
+                    }.let { if(it<0)0 else it }
+                val chosen=pool.removeAt(index)
+                add(chosen)
+                chosen.practiceGroup?.let{seen.add(it)}
+            }
+        }
         val next = if (due.isEmpty()) {
             candidates.mapNotNull { c -> c.state.nextReviewDate?.takeIf { c.state.status != ReviewStatus.MASTERED } }.minOrNull()
         } else null
