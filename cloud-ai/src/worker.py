@@ -83,7 +83,7 @@ class Default(WorkerEntrypoint):
         try:
             c=config(self.env); p=route(req)
             if p=="/health" and req.method=="GET":
-                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False,"owner_configured":bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)),"runtime_revision":"repair-3","page_analysis_enabled":page_enabled(self.env)&&ready(c)})
+                return respond(200,{"status":"ready" if ready(c) else "not_configured","model":c.qwen_model,"key_configured":c.key_configured,"mock_mode":False,"real_analysis_enabled":c.real_analysis_enabled,"pricing_confirmed":c.pricing_confirmed,"upstream_verified":False,"owner_configured":bool(re.fullmatch(r"[a-fA-F0-9]{64}",c.app_access_token)),"runtime_revision":"repair-3","page_analysis_enabled":page_enabled(self.env) and ready(c)})
             if p not in ROUTES|DEVICE_ROUTES or req.method!="POST": return err(404,"not_found","接口不存在")
             if p==PAGE_ROUTE and not page_enabled(self.env): return err(404,"not_found","接口不存在")
             if not ready(c): return err(503,"server_misconfigured","真实AI尚未启用")
