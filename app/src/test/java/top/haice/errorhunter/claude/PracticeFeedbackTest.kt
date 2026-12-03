@@ -23,4 +23,17 @@ class PracticeFeedbackTest {
         assertTrue(PracticeFeedback.hint("M_DEC_DIV_02").contains("同时"))
         assertFalse(PracticeFeedback.hint("M_DEC_DIV_02").contains("9"))
     }
+    @Test fun exactReferenceRequiredAndVariantHasChangedAnswer() {
+        assertFalse(PracticeFeedback.numericMode("1+1","3","NUMERIC",false))
+        assertFalse(PracticeFeedback.numericMode("1÷3","0.33","NUMERIC",false))
+        assertNull(PracticeFeedback.variant("0.024×35","0.084"))
+        val v=checkNotNull(PracticeFeedback.variant("0.024×35","0.84"))
+        assertEquals("0.084",v.answer)
+        assertEquals(AnswerCheck.CORRECT,PracticeFeedback.grade(v.stem,v.answer,"NUMERIC",false,"0.084"))
+        val division=checkNotNull(PracticeFeedback.variant("3.6÷0.4","9"))
+        assertEquals("0.9",division.answer)
+        assertNull(PracticeFeedback.variant("3元×2","6"))
+        assertNull(PracticeFeedback.variant("0×35","0"))
+    }
+
 }

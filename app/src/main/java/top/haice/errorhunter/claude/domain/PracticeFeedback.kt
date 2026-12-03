@@ -3,6 +3,7 @@ package top.haice.errorhunter.claude.domain
 import java.math.BigDecimal
 
 enum class AnswerCheck { CORRECT, WRONG, MANUAL }
+data class CalculationVariant(val stem:String, val answer:String)
 
 /** Deliberately limited to single-operation, unit-free decimal calculation.
  * A scalar-looking answer to a word problem is not enough to infer its grading rules.
@@ -11,7 +12,7 @@ enum class AnswerCheck { CORRECT, WRONG, MANUAL }
 object PracticeFeedback {
     private val number = "[+-]?(?:[0-9]{1,18}(?:\\.[0-9]{1,18})?|\\.[0-9]{1,18})"
     private val decimal = Regex(number)
-    private val operation = Regex("$number[ \\t]*[+\\-×*÷/][ \\t]*$number(?:[ \\t]*=[ \\t]*[?？]?|[ \\t]*[?？])?")
+    private val operation = Regex("($number)[ \\t]*([+\\-×*÷/])[ \\t]*($number)(?:[ \\t]*=[ \\t]*[?？]?|[ \\t]*[?？])?")
     private fun plain(raw: String): String = buildString {
         raw.trim().forEach { c -> append(when {
             c in '\uFF01'..'\uFF5E' -> (c.code - 0xFEE0).toChar()
@@ -23,9 +24,46 @@ object PracticeFeedback {
         val text = raw?.let(::plain) ?: return null
         return if (decimal.matches(text)) text.toBigDecimalOrNull() else null
     }
-    fun numericMode(stem: String, expected: String?, answerType: String, needsImage: Boolean): Boolean =
-        !needsImage && answerType in setOf(AnswerType.NUMERIC.name, AnswerType.UNKNOWN.name) &&
-            stem.length <= 100 && operation.matches(plain(stem).removePrefix("计算:").trim()) && parse(expected) != null
+
+    private data class Calculation(val left:BigDecimal,val op:String,val right:BigDecimal) {
+        fun exact():BigDecimal? = try {
+            when(op) {
+                "+" -> left.add(right)
+                "-" -> left.subtract(right)
+                "×","*" -> left.multiply(right)
+                "÷","/" -> left.divide(right)
+                else -> null
+            }
+        } catch (_:ArithmeticException) { null }
+        fun stem():String = "${left.stripTrailingZeros().toPlainString()} ${when(op){"*"->"×";"/"->"÷";else->op}} ${right.stripTrailingZeros().toPlainString()} = ?"
+    }
+    private fun calculation(stem:String):Calculation? {
+        if(stem.length>100) return null
+        val m=operation.matchEntire(plain(stem).removePrefix("计算:").trim())?:return null
+        return Calculation(parse(m.groupValues[1])?:return null,m.groupValues[2],parse(m.groupValues[3])?:return null)
+    }
+    fun numericMode(stem: String, expected: String?, answerType: String, needsImage: Boolean): Boolean {
+        if(needsImage || answerType !in setOf(AnswerType.NUMERIC.name,AnswerType.UNKNOWN.name)) return false
+        val reference=parse(expected)?:return false
+        val exact=calculation(stem)?.exact()?:return false
+        return exact.compareTo(reference)==0
+    }
+
+    /** A low-cost local follow-up, never a replacement for the original review event.
+     * Only positive decimal multiplication/division with a verified exact reference.
+     * Use a changed factor, not the same original answer or a copied provider answer.
+     */
+    fun variant(stem:String,expected:String?):CalculationVariant? {
+        if(!numericMode(stem,expected,AnswerType.NUMERIC.name,false)) return null
+        val c=calculation(stem)?:return null
+        if(c.op !in setOf("×","*","÷","/") || c.left.signum()<=0 || c.right.signum()<=0) return null
+        if(c.left.precision()>6 || c.right.precision()>6 || c.left.scale()>4 || c.right.scale()>4) return null
+        // Preserve the operation; a single decimal-place shift probes transfer.
+        val next=c.copy(left=c.left.movePointLeft(1))
+        val answer=next.exact()?.stripTrailingZeros()?.toPlainString()?:return null
+        if(!validNumericInput(answer) || parse(answer)?.compareTo(checkNotNull(parse(expected)))==0) return null
+        return CalculationVariant(next.stem(),answer)
+    }
 
     fun grade(stem: String, expected: String?, answerType: String, needsImage: Boolean, submitted: String?): AnswerCheck {
         if (!numericMode(stem, expected, answerType, needsImage)) return AnswerCheck.MANUAL

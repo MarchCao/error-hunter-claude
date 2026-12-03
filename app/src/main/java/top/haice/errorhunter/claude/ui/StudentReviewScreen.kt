@@ -35,6 +35,10 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
     var continuous by remember { mutableStateOf(false) }
     var completed by remember { mutableIntStateOf(0) }
     var sessionTotal by remember { mutableIntStateOf(0) }
+    var variant by remember { mutableStateOf<CalculationVariant?>(null) }
+    var variantOpen by remember { mutableStateOf(false) }
+    var variantInput by remember { mutableStateOf("") }
+    var variantChecked by remember { mutableStateOf(false) }
     LaunchedEffect(kind,refresh) {
         try {queue=repo.queue(child.id,kind)}
         catch(e:CancellationException){throw e}
@@ -52,6 +56,7 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
     }
     suspend fun begin(id:String) {
         active=repo.start(child.id,id,kind);input=active?.responseText.orEmpty();message="";reviewedNode=null
+        variant=null;variantOpen=false;variantInput="";variantChecked=false
     }
     suspend fun finishCurrent(current:StudentPractice,result:ReviewResult) {
         val outcome=repo.finish(child.id,current.id,result)
@@ -59,6 +64,9 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
             else "已记录本次练习，不推进正式复测"+if(outcome.suggestRestartCycle)"；请家长判断是否重启周期" else ""
         if(result==ReviewResult.DONT_KNOW) message="已记录不会做，请家长讲解。"+message
         reviewedNode=repo.completedTextbookNode(child.id,current.id)
+        variant=if(current.numericInput && result==ReviewResult.WRONG && !current.answerRevealed)
+            PracticeFeedback.variant(current.item.stem,current.answer) else null
+        variantOpen=false;variantInput="";variantChecked=false
         active=null
         if(continuous) completed++
         queue=null;refresh++
@@ -71,6 +79,27 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
         }
         val current=active
         if(current==null) {
+            variant?.let { v ->
+                SectionCard(title="可选巩固：换一个数字试试") {
+                    Text("不影响已经记录的复测结果，可直接跳过。")
+                    if(!variantOpen) {
+                        TextButton(onClick={variantOpen=true},modifier=Modifier.testTag("student_variant_open")){Text("试一道变式题")}
+                    } else {
+                        Text(v.stem,style=MaterialTheme.typography.titleLarge)
+                        if(!variantChecked) {
+                            OutlinedTextField(variantInput,{variantInput=it},label={Text("答案")},singleLine=true,
+                                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                                modifier=Modifier.fillMaxWidth().testTag("student_variant_answer"))
+                            Button(enabled=PracticeFeedback.validNumericInput(variantInput),onClick={focus.clearFocus();variantChecked=true},
+                                modifier=Modifier.testTag("student_variant_submit")){Text("核对")}
+                        } else {
+                            val correct=PracticeFeedback.grade(v.stem,v.answer,AnswerType.NUMERIC.name,false,variantInput)==AnswerCheck.CORRECT
+                            Text(if(correct)"变式答对了！" else "参考答案：${v.answer}。再检查小数点位置。")
+                        }
+                        TextButton(onClick={variant=null;variantOpen=false;variantInput="";variantChecked=false}){Text("结束巩固")}
+                    }
+                }
+            }
             if(!continuous) Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 listOf(PracticeKind.SCHEDULED to "今日到期",PracticeKind.IMMEDIATE to "当天订正",PracticeKind.FREE to "自由练习").forEach{(k,label)->
                     FilterChip(selected=kind==k,enabled=!busy,onClick={if(kind!=k){kind=k;queue=null;message="";reviewedNode=null}},label={Text(label)})
