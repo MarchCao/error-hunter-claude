@@ -24,20 +24,57 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
+    private class NetworkTrace(val operation:String,val billable:Boolean) {
+        @Volatile var stage="准备连接"
+        @Volatile var requestStarted=false
+        fun failure(e:Exception):String {
+            val reason=when(e){
+                is java.net.UnknownHostException->"DNS解析失败"
+                is javax.net.ssl.SSLException->"TLS证书或握手失败"
+                is java.net.SocketTimeoutException->"超时"
+                is java.io.InterruptedIOException->"通信中断或超时"
+                is java.net.ConnectException->"连接失败"
+                else->"通信失败"
+            }
+            val cost=if(billable&&requestStarted)"可能已计费，不自动重试" else "未提交AI分析请求"
+            return "$operation · $stage · $reason；$cost"
+        }
+    }
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(95, TimeUnit.SECONDS).callTimeout(100, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
+        .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
+        .eventListenerFactory { call ->
+            val trace=call.request().tag(NetworkTrace::class.java)
+            object:okhttp3.EventListener(){
+                override fun dnsStart(call:Call,domainName:String){trace?.stage="DNS解析"}
+                override fun connectStart(call:Call,inetSocketAddress:java.net.InetSocketAddress,proxy:java.net.Proxy){trace?.stage="TCP连接"}
+                override fun secureConnectStart(call:Call){trace?.stage="TLS握手"}
+                override fun connectionAcquired(call:Call,connection:okhttp3.Connection){trace?.stage="连接已建立"}
+                override fun requestHeadersStart(call:Call){trace?.requestStarted=true;trace?.stage="发送请求"}
+                override fun requestBodyStart(call:Call){trace?.stage="上传请求内容"}
+                override fun responseHeadersStart(call:Call){trace?.stage="等待服务器响应"}
+                override fun responseHeadersEnd(call:Call,response:Response){trace?.stage="读取服务器响应"}
+            }
+        }.build()
 
     data class Result(val envelope: AnalysisEnvelope, val responseJson: String,
         val elapsedMs: Long, val providerMs: Long?)
     private data class Reply(val code: Int, val body: String)
 
     private suspend fun request(req: Request): Reply = suspendCancellableCoroutine { cont ->
-        val call = http.newCall(req)
+        val operation=when(req.url.encodedPath){
+            "/health"->"健康检查"
+            "/v1/device/status"->"设备授权检查"
+            "/v1/analyze-page"->"整页分析"
+            "/v1/analyze-textbook-catalog"->"教材目录分析"
+            else->"单题分析"
+        }
+        val trace=NetworkTrace(operation,req.method=="POST"&&req.url.encodedPath!="/v1/device/status")
+        val call = http.newCall(req.newBuilder().tag(NetworkTrace::class.java,trace).build())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (cont.isActive) cont.resumeWithException(IOException("代理通信失败或超时；可能已产生费用，不会自动重试"))
+                if (cont.isActive) cont.resumeWithException(IOException(trace.failure(e)))
             }
             override fun onResponse(call: Call, response: Response) {
                 try {
@@ -53,7 +90,7 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
                     }
                     if (cont.isActive) cont.resume(reply)
                 } catch (e: Exception) {
-                    if (cont.isActive) cont.resumeWithException(IOException("代理响应无法读取"))
+                    if (cont.isActive) cont.resumeWithException(IOException(trace.failure(e)))
                 }
             }
         })
@@ -64,7 +101,7 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
         val base=ProxyAddress.normalize(settings.baseUrl,top.haice.errorhunter.claude.BuildConfig.DEBUG)
         val healthReply=try { request(Request.Builder().url("$base/health").build()) }
         catch(e:kotlinx.coroutines.CancellationException){throw e}
-        catch(_:Exception){return "无法连接代理，请检查手机网络、DNS或HTTPS证书（未发送图片、未调用AI）"}
+        catch(e:Exception){return (e.message?:"健康检查通信失败")+"（未发送图片、未调用AI）"}
         if(healthReply.code!=200)return "代理健康检查失败（HTTP ${healthReply.code}），未调用AI"
         val h=runCatching{JSONObject(healthReply.body)}.getOrNull()?:return "代理健康响应格式错误，未调用AI"
         if(h.optString("status")!="ready"||h.opt("mock_mode")!=false||h.opt("key_configured")!=true||
@@ -96,7 +133,7 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
                 else->"设备状态检查失败（HTTP ${r.code}）"
             }
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
-        catch(_:Exception){"设备状态通信失败"}
+        catch(e:Exception){e.message?:"设备状态通信失败"}
         return "代理可连接 · $auth · $page（未调用AI）"
     }
 
