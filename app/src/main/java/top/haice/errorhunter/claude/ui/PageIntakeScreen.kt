@@ -181,7 +181,7 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
     val index=editing
     val source=page
     if(uploadPage&&source!=null) UploadReviewDialog(store,listOf(source),onDismiss={uploadPage=false},
-        recentCheck={container.recentAnalysis.wasRecentlySent(it)},pageMode=true,initialRotation=rotation,
+        recentCheck={container.recentAnalysis.wasRecentlySent(it)},pageMode=true,initialRotation=rotation,familyAuthorized=pageEnabled,
         onSend={_,copies,repeatApproved->
             uploadPage=false;busy=true;message=""
             scope.launch {
