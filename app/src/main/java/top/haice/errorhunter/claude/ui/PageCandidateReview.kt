@@ -34,7 +34,7 @@ internal fun PageCandidateReview(prepared:PreparedPageIntake,busy:Boolean,messag
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("整页AI候选核对",style=MaterialTheme.typography.titleLarge)
         Text("候选 ${page.items.size} 道 · 拒绝 ${page.rejected.size} 道 · 估算费用 ¥"+String.format(java.util.Locale.ROOT,"%.4f",page.usage.estimatedCostCny))
-        Text("识别可能遗漏或误判。逐题查看原作答后勾选，只生成待核对草稿，不直接入库。")
+        Text("识别可能遗漏或误判。逐题查看原作答，可在题图内直接选中；最后统一保存待核对草稿，不直接入库。")
         if(page.morePossible||page.items.isEmpty())Text("可能还有未识别的错题，请返回手动补录。",color=MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
             items(prepared.candidates,key={it.index}){item->
@@ -85,8 +85,13 @@ internal fun PageCandidateReview(prepared:PreparedPageIntake,busy:Boolean,messag
                         else if(failed)Text("题图读取失败，不能选择此候选") else CircularProgressIndicator()
                     }
                     Text("请检查是否为完整单题、含原始作答且未串题。无法确认时不要选择。")
-                    Button(enabled=b!=null&&!failed,onClick={reviewed=reviewed+index;inspect=null},
-                        modifier=Modifier.fillMaxWidth().testTag("page_candidate_reviewed")){Text("已核对题图")}
+                    Button(enabled=!busy&&b!=null&&!failed,onClick={
+                        reviewed=reviewed+index
+                        selected=selected+index
+                        inspect=null
+                    },modifier=Modifier.fillMaxWidth().testTag("page_candidate_review_select")){Text("核对并选中为草稿")}
+                    OutlinedButton(enabled=!busy&&b!=null&&!failed,onClick={reviewed=reviewed+index;inspect=null},
+                        modifier=Modifier.fillMaxWidth().testTag("page_candidate_reviewed")){Text("仅核对题图")}
                     TextButton(onClick={inspect=null}){Text("返回")}
                 }
             }
