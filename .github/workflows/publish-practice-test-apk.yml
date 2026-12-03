@@ -1,4 +1,4 @@
-name: Publish verified C2 1cb0282 test APK (one-time)
+name: Publish verified C2 1cb0282 test APK (corrected link)
 on:
   push:
     branches: [website/practice]

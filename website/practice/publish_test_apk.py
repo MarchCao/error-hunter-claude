@@ -28,7 +28,7 @@ section=('<section class="release" aria-labelledby="device-test-title"><div clas
 f'<a class="cta" href="/test-download/{name}" download>下载最新测试 APK</a>'
 '<p class="small">构建提交：1cb0282。新增首页快速拍照、整页手动框选及红笔辅助定位、批量草稿、自动判分、连续复习、本地变式、错题筛选与紧凑 PDF。整页 AI 自动识别入口尚未开放；真实模型效果尚未验收。本包不含私有教材 PDF。公开测试密钥签名，仅用于测试；覆盖安装前请备份，不要卸载旧版。</p>'
 f'<p class="small">SHA-256: {sha}</p>'
-f'<p class="small"><a href="/test-download/{oldName}" download>上一版测试 APK（fe117b03）</a></p></section>')
+f'<p class="small"><a href="/test-download/error-hunter-claude-v0.2.0-c1-fe117b03-debug.apk" download>上一版测试 APK（fe117b03）</a></p></section>')
 index.write_text(s[:start]+section+s[end:])
 check=root.parent/"check_site.py"
 s=check.read_text()
