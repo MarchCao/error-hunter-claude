@@ -159,7 +159,21 @@ class EvidenceStore(private val context: Context) {
 data class UploadCrop(val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f,
     val rotation: Int = 0) {
     init {
-        require(listOf(left, top, right, bottom).all { it in 0f..0.45f })
+        require(listOf(left, top, right, bottom).all { it.isFinite() && it in 0f..0.95f })
+        require(left + right <= 0.950001f && top + bottom <= 0.950001f) { "裁剪区域过小" }
         require(rotation in setOf(0, 90, 180, 270))
+    }
+
+    companion object {
+        /** Coordinates relative to the full EXIF-corrected and manually rotated image. */
+        fun fromRectangle(x1:Float,y1:Float,x2:Float,y2:Float,rotation:Int):UploadCrop? {
+            if(listOf(x1,y1,x2,y2).any{!it.isFinite()})return null
+            val l=minOf(x1,x2).coerceIn(0f,1f)
+            val t=minOf(y1,y2).coerceIn(0f,1f)
+            val r=maxOf(x1,x2).coerceIn(0f,1f)
+            val b=maxOf(y1,y2).coerceIn(0f,1f)
+            if(r-l<0.05f||b-t<0.05f)return null
+            return UploadCrop(l,t,1f-r,1f-b,rotation)
+        }
     }
 }

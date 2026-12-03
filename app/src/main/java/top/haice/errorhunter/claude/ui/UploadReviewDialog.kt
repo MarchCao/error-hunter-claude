@@ -47,6 +47,7 @@ internal fun UploadReviewDialog(
     var reviewed by remember(paths) { mutableStateOf<Map<String, PreparedUpload>>(emptyMap()) }
     var index by remember(paths) { mutableIntStateOf(0) }
     var expanded by remember(paths) { mutableStateOf(false) }
+    var rectangleOpen by remember(paths) { mutableStateOf(false) }
     var dragging by remember(paths) { mutableStateOf(false) }
     var retry by remember(paths) { mutableIntStateOf(0) }
     var agree by remember(paths) { mutableStateOf(false) }
@@ -163,6 +164,8 @@ internal fun UploadReviewDialog(
                         Text(if (expanded) "收起调整" else "旋转／裁剪（可选）")
                     }
                     if (expanded) {
+                        TextButton(enabled=!submitted&&!dragging,onClick={rectangleOpen=true},
+                            modifier=Modifier.testTag("upload_rectangle_$index")){Text("在完整原图上拖框选题")}
                         Row {
                             TextButton(enabled = !dragging && !submitted, onClick = {
                                 val old = crops.getValue(path)
@@ -177,15 +180,19 @@ internal fun UploadReviewDialog(
                         listOf("左" to crop.left, "上" to crop.top, "右" to crop.right, "下" to crop.bottom)
                             .forEachIndexed { edge, (label, value) ->
                                 Text("裁$label ${(value * 100).toInt()}%")
-                                Slider(value = value, enabled = !submitted, valueRange = 0f..0.45f,
+                                val opposite=when(edge){0->crop.right;1->crop.bottom;2->crop.left;else->crop.top}
+                                val max=(0.95f-opposite).coerceAtLeast(0.000001f)
+                                Slider(value = value.coerceAtMost(max), enabled = !submitted, valueRange = 0f..max,
                                     onValueChange = { v ->
                                         dragging = true
                                         val old = crops.getValue(path)
+                                        val oppositeNow=when(edge){0->old.right;1->old.bottom;2->old.left;else->old.top}
+                                        val bounded=v.coerceIn(0f,(0.95f-oppositeNow).coerceAtLeast(0f))
                                         edit(when (edge) {
-                                            0 -> old.copy(left = v)
-                                            1 -> old.copy(top = v)
-                                            2 -> old.copy(right = v)
-                                            else -> old.copy(bottom = v)
+                                            0 -> old.copy(left = bounded)
+                                            1 -> old.copy(top = bounded)
+                                            2 -> old.copy(right = bounded)
+                                            else -> old.copy(bottom = bounded)
                                         })
                                     }, onValueChangeFinished = { dragging = false },
                                     modifier = Modifier.testTag("upload_crop_${index}_$edge"))
@@ -233,6 +240,12 @@ internal fun UploadReviewDialog(
                 }, modifier = Modifier.fillMaxWidth().testTag("upload_send")) { Text("确认发送") }
             }
         }
+    }
+    if(rectangleOpen) {
+        RectangleCropDialog(store,path,crops.getValue(path),onDismiss={rectangleOpen=false},onApply={crop->
+            rectangleOpen=false
+            edit(crop)
+        })
     }
 }
 

@@ -1,0 +1,112 @@
+package top.haice.errorhunter.claude.ui
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import top.haice.errorhunter.claude.data.EvidenceStore
+import top.haice.errorhunter.claude.data.UploadCrop
+
+/** Local crop editor. A new rectangle must be explicitly applied and reviewed again.
+ * Coordinates use the fitted full image, not the already-cropped JPEG preview.
+ */
+@Composable
+internal fun RectangleCropDialog(store:EvidenceStore,path:String,initial:UploadCrop,
+    onDismiss:()->Unit,onApply:(UploadCrop)->Unit) {
+    var bitmap by remember(path,initial.rotation){mutableStateOf<Bitmap?>(null)}
+    var failed by remember(path,initial.rotation){mutableStateOf(false)}
+    var start by remember(path,initial){mutableStateOf(Offset(initial.left,initial.top))}
+    var end by remember(path,initial){mutableStateOf(Offset(1f-initial.right,1f-initial.bottom))}
+    var dragging by remember{mutableStateOf(false)}
+    LaunchedEffect(store,path,initial.rotation) {
+        try {
+            val raw=store.preview(path)?:error("原图不可用")
+            bitmap=if(initial.rotation==0)raw else withContext(Dispatchers.Default) {
+                var rotated:Bitmap?=null
+                try {
+                    val result=Bitmap.createBitmap(raw,0,0,raw.width,raw.height,
+                        Matrix().apply{setRotate(initial.rotation.toFloat())},true)
+                    rotated=result
+                    result
+                } finally {if(rotated!==raw)raw.recycle()}
+            }
+        } catch(e:CancellationException){throw e}
+        catch(_:OutOfMemoryError){failed=true}
+        catch(_:Exception){failed=true}
+    }
+    val selected=UploadCrop.fromRectangle(start.x,start.y,end.x,end.y,initial.rotation)
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text("框选一道错题",style=MaterialTheme.typography.titleLarge)
+                Text("在整张原图上拖出矩形，尽量包括题干与孩子作答。原图不会改变。")
+                Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+                    val b=bitmap
+                    if(b==null) {
+                        if(failed)Text("无法读取图片，请取消后重新选择。") else CircularProgressIndicator()
+                    } else {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val w=constraints.maxWidth.toFloat()
+                            val h=constraints.maxHeight.toFloat()
+                            val fit=minOf(w/b.width,h/b.height)
+                            val iw=b.width*fit
+                            val ih=b.height*fit
+                            val ox=(w-iw)/2
+                            val oy=(h-ih)/2
+                            if(iw>0&&ih>0) {
+                                fun normalized(p:Offset)=Offset(((p.x-ox)/iw).coerceIn(0f,1f),((p.y-oy)/ih).coerceIn(0f,1f))
+                                Image(b.asImageBitmap(),contentDescription="完整原图",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                                Canvas(Modifier.fillMaxSize().testTag("rectangle_crop_canvas").pointerInput(b,w,h) {
+                                    detectDragGestures(onDragStart={p->
+                                        start=normalized(p);end=start;dragging=true
+                                    },onDragEnd={dragging=false},onDragCancel={dragging=false;start=Offset(initial.left,initial.top);end=Offset(1f-initial.right,1f-initial.bottom)}) { change,_ ->
+                                        end=normalized(change.position)
+                                        change.consume()
+                                    }
+                                }) {
+                                    val left=ox+minOf(start.x,end.x)*iw
+                                    val top=oy+minOf(start.y,end.y)*ih
+                                    val right=ox+maxOf(start.x,end.x)*iw
+                                    val bottom=oy+maxOf(start.y,end.y)*ih
+                                    val shade=Color.Black.copy(alpha=.45f)
+                                    drawRect(shade,Offset(ox,oy),Size(iw,(top-oy).coerceAtLeast(0f)))
+                                    drawRect(shade,Offset(ox,bottom),Size(iw,(oy+ih-bottom).coerceAtLeast(0f)))
+                                    drawRect(shade,Offset(ox,top),Size((left-ox).coerceAtLeast(0f),(bottom-top).coerceAtLeast(0f)))
+                                    drawRect(shade,Offset(right,top),Size((ox+iw-right).coerceAtLeast(0f),(bottom-top).coerceAtLeast(0f)))
+                                    drawRect(Color(0xff2e7dff),Offset(left,top),Size((right-left).coerceAtLeast(0f),(bottom-top).coerceAtLeast(0f)),style=Stroke(3.dp.toPx()))
+                                }
+                            }
+                        }
+                    }
+                }
+                if(selected==null)Text("框选区域太小，请重新拖框。",color=MaterialTheme.colorScheme.error)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    TextButton(onClick=onDismiss){Text("取消")}
+                    TextButton(enabled=!dragging,onClick={start=Offset.Zero;end=Offset(1f,1f)}){Text("重置")}
+                    Button(enabled=bitmap!=null&&!dragging&&selected!=null,onClick={selected?.let(onApply)},
+                        modifier=Modifier.testTag("rectangle_crop_apply")){Text("应用框选")}
+                }
+            }
+        }
+    }
+}
