@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -238,6 +239,27 @@ class C3DeviceTest {
             assertNotNull(f.practice.hint(f.child,next.id).hintText)
             assertEquals(AnswerCheck.CORRECT,f.practice.submit(f.child,next.id,"0.840").answerCheck)
             assertEquals(ReviewResult.HINT_CORRECT,f.practice.finish(f.child,next.id,ReviewResult.INDEPENDENT_CORRECT).history!!.result)
+        }
+    }
+
+    @Test fun activitySummarySeparatesActualAttemptsFromStageAdvancement()=runBlocking {
+        fixture{f->
+            val id=f.add()
+            val a=f.practice.start(f.child,id,PracticeKind.IMMEDIATE)
+            f.practice.submit(f.child,a.id,"9")
+            f.practice.finish(f.child,a.id,ReviewResult.INDEPENDENT_CORRECT)
+            f.day(1)
+            repeat(2) {
+                val wrong=f.practice.start(f.child,id,PracticeKind.FREE)
+                f.practice.submit(f.child,wrong.id,"0.9")
+                f.practice.finish(f.child,wrong.id,ReviewResult.WRONG)
+            }
+            val summary=f.practice.observeRecentActivity(f.child).first()
+            assertEquals(3,summary.attempts)
+            assertEquals(1,summary.independent)
+            assertEquals(2,summary.wrong)
+            assertEquals(1,summary.repeatedQuestionFailures)
+            assertEquals(0,summary.advanced)
         }
     }
 

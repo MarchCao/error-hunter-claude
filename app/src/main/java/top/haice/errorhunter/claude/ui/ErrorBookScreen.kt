@@ -64,11 +64,11 @@ fun ErrorBookScreen(
         Button(onClick = onBatches, modifier = Modifier.fillMaxWidth().testTag("errorbook_batches")) { Text("双版打印与纸面批改") }
         val all=rows
         if(!all.isNullOrEmpty()) {
-            Text("共 ${all.size} 道 · 到期 ${all.count(::due)} 道 · 已掌握 ${all.count{it.reviewStatus==ReviewStatus.MASTERED.name}} 道")
+            Text("共 ${all.size} 道 · 到期 ${all.count(::due)} 道 · 原题复测通过 ${all.count{it.reviewStatus==ReviewStatus.MASTERED.name}} 道")
             OutlinedTextField(query,{query=it},label={Text("搜索题干、题号或知识点")},singleLine=true,
                 modifier=Modifier.fillMaxWidth().testTag("errorbook_search"))
             FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                listOf("ALL" to "全部","DUE" to "到期","PENDING" to "未掌握","MASTERED" to "已掌握").forEach{(key,label)->
+                listOf("ALL" to "全部","DUE" to "到期","PENDING" to "未掌握","MASTERED" to "原题通过").forEach{(key,label)->
                     FilterChip(selected=statusFilter==key,onClick={statusFilter=key},label={Text(label)})
                 }
             }

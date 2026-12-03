@@ -118,6 +118,9 @@ interface ErrorDao {
     @Query("SELECT DISTINCT questionId FROM review_history WHERE practiceKind='SCHEDULED' AND source='APP' AND reviewedAt>=:start AND reviewedAt<:end")
     suspend fun formalAppDone(start: Long, end: Long): List<String>
 
+    @Query("SELECT h.questionId,h.result,h.source,h.stageBefore,h.stageAfter FROM review_history h JOIN question q ON q.id=h.questionId WHERE q.childId=:childId AND h.reviewedAt>=:start AND h.reviewedAt<:end AND h.result IN ('INDEPENDENT_CORRECT','HINT_CORRECT','WRONG','DONT_KNOW')")
+    fun observeReviewActivity(childId:String,start:Long,end:Long): kotlinx.coroutines.flow.Flow<List<ReviewActivityRow>>
+
     @Query("SELECT * FROM practice_session WHERE id=:id")
     suspend fun practice(id: String): PracticeSessionEntity?
 

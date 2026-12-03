@@ -1,6 +1,7 @@
 package top.haice.errorhunter.claude.data
 
 import androidx.room.withTransaction
+import kotlinx.coroutines.flow.map
 import top.haice.errorhunter.claude.data.local.*
 import top.haice.errorhunter.claude.domain.*
 import java.time.Instant
@@ -18,6 +19,19 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
     private val dao = db.errorDao()
     private fun dayBounds(today: LocalDate) = today.atStartOfDay(clock.zone).toInstant().toEpochMilli() to
         today.plusDays(1).atStartOfDay(clock.zone).toInstant().toEpochMilli()
+
+    data class ActivitySummary(val attempts:Int,val independent:Int,val assisted:Int,val wrong:Int,val unknown:Int,
+        val paper:Int,val repeatedQuestionFailures:Int,val advanced:Int)
+    /** Last seven calendar days in the family timezone. Counts are events, not skill mastery. */
+    fun observeRecentActivity(childId:String,today:LocalDate=clock.today()) =
+        dao.observeReviewActivity(childId,dayBounds(today.minusDays(6)).first,dayBounds(today).second).map{rows->
+            val failures=rows.filter{it.result in setOf(ReviewResult.WRONG.name,ReviewResult.DONT_KNOW.name)}
+            ActivitySummary(rows.size,rows.count{it.result==ReviewResult.INDEPENDENT_CORRECT.name},
+                rows.count{it.result==ReviewResult.HINT_CORRECT.name},rows.count{it.result==ReviewResult.WRONG.name},
+                rows.count{it.result==ReviewResult.DONT_KNOW.name},rows.count{it.source==ReviewSource.PAPER.name},
+                failures.groupingBy{it.questionId}.eachCount().count{it.value>=2},
+                rows.count{it.stageAfter>it.stageBefore})
+        }
 
     private suspend fun choice(q: QuestionEntity, kind: PracticeKind): StudentChoice? {
         val surface = try { errors.studentSheet(q.childId, setOf(q.id)).single() }

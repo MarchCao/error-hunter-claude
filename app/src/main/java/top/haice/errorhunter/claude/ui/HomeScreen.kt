@@ -38,6 +38,8 @@ fun HomeScreen(
     val repo = container.repository
     val drafts by remember(repo, child.id) { repo.observeDrafts(child.id) }.collectAsState(initial = emptyList())
     val confirmedCount by remember(repo, child.id) { repo.observeConfirmedCount(child.id) }.collectAsState(initial = 0)
+    val today=container.clock.today()
+    val activity by remember(container,child.id,today){container.practice.observeRecentActivity(child.id,today)}.collectAsState(initial=null)
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -81,6 +83,18 @@ fun HomeScreen(
             Text("已入库 $confirmedCount 道", modifier = Modifier.testTag("home_confirmed_count"))
             OutlinedButton(onClick = onOpenErrorBook, modifier = Modifier.fillMaxWidth().testTag("home_open_errorbook")) {
                 Text("打开错题本")
+            }
+        }
+
+        activity?.let { a ->
+            SectionCard(title="最近7天复习记录") {
+                Text(if(a.attempts==0)"尚无复习记录" else "共 ${a.attempts} 次作答 · 纸面 ${a.paper} 次")
+                if(a.attempts>0) {
+                    Text("独立对 ${a.independent} · 提示后对 ${a.assisted} · 错 ${a.wrong} · 不会 ${a.unknown}")
+                    Text("复测阶段推进 ${a.advanced} 次")
+                    if(a.repeatedQuestionFailures>0) Text("${a.repeatedQuestionFailures} 道原题反复出错，建议家长查看并诊断。",color=MaterialTheme.colorScheme.error)
+                    Text("以上含人工登记结果，不等同于知识点掌握率。",style=MaterialTheme.typography.bodySmall)
+                }
             }
         }
 
