@@ -39,7 +39,14 @@ class UploadReviewDeviceTest {
     @After fun cleanup() { originals.forEach { store.verifiedFile(it)?.delete() } }
 
     private fun waitEnabled(tag: String) {
-        compose.waitUntil(20_000) { runCatching { compose.onNodeWithTag(tag).assertIsEnabled() }.isSuccess }
+        try {
+            compose.waitUntil(20_000) { runCatching { compose.onNodeWithTag(tag,useUnmergedTree=true).assertIsEnabled() }.isSuccess }
+        } catch(e:Exception) {
+            // Synthetic test data only. Keep the specific missing/disabled node and
+            // the complete semantics tree in instrumentation output for diagnosis.
+            val tree=runCatching { compose.onAllNodes(isRoot(),useUnmergedTree=true).printToString() }.getOrElse { it.javaClass.simpleName }
+            throw AssertionError("Waiting for enabled tag: $tag\n$tree",e)
+        }
     }
 
     @Test fun defaultPreviewIsAutomaticAndConsentIsRequiredForExactOrderedCopies() {
@@ -223,7 +230,7 @@ class UploadReviewDeviceTest {
         waitEnabled("rectangle_crop_apply")
         compose.onNodeWithTag("rectangle_crop_canvas",useUnmergedTree=true).assertIsDisplayed()
         // Explicitly applying even an unchanged rectangle invalidates approval.
-        compose.onNodeWithTag("rectangle_crop_apply").performClick()
+        compose.onNodeWithTag("rectangle_crop_apply",useUnmergedTree=true).performClick()
         waitEnabled("upload_review_0")
         compose.onNodeWithTag("upload_send").assertIsNotEnabled()
         compose.onNodeWithTag("upload_review_0").performClick()
@@ -238,7 +245,7 @@ class UploadReviewDeviceTest {
                   androidx.compose.ui.geometry.Offset(width*.70f,height*.75f),durationMillis=500)
         }
         waitEnabled("rectangle_crop_apply")
-        compose.onNodeWithTag("rectangle_crop_apply").performClick()
+        compose.onNodeWithTag("rectangle_crop_apply",useUnmergedTree=true).performClick()
         waitEnabled("upload_review_0")
         compose.onNodeWithTag("upload_send").assertIsNotEnabled()
         compose.onNodeWithTag("upload_review_0").performClick()

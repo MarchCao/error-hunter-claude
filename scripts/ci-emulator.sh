@@ -101,6 +101,9 @@ print(f"[{label}] 实际执行 {started} 个，通过 {ok}，失败 {failed}，�
 for n in names: print("   -", n)
 bad = started == 0 or failed > 0 or ok != started or ignored > 0 or crashed or res["final_code"] != "-1"
 print(f"[{label}] 结果: {'FAIL' if bad else 'PASS'}")
+if bad:
+    for m in re.finditer(r"INSTRUMENTATION_STATUS: stack=(.*?)(?=\nINSTRUMENTATION_STATUS:|\Z)",t,re.S):
+        print(m.group(1)[:12000])
 sys.exit(1 if bad else 0)
 PY
 }
@@ -133,18 +136,25 @@ if [ "${EH_API24_ONLY:-0}" = 1 ]; then
 fi
 
 # 1) 设备上的仓库层测试（同一份源码也在 JVM 上由 Robolectric 跑过，两处结果分开记录）+ Compose 端到端
-run_suite device-repository "$PKGDOT.data.ClosedLoopRepositoryTest,$PKGDOT.ui.EntryViewModelSaveFailureTest" || die "设备仓库层测试未通过"
-run_suite device-e2e "$PKGDOT.ClosedLoopE2ETest" || die "设备端到端测试未通过"
-run_suite student-pdf "$PKGDOT.StudentPdfDeviceTest" || die "学生PDF与干净题图测试未通过"
-run_suite original-evidence "$PKGDOT.EvidenceDeviceTest" || die "原始作答图测试未通过"
-run_suite upload-review "$PKGDOT.UploadReviewDeviceTest" || die "上传确认测试未通过"
-run_suite ai-client "$PKGDOT.AiDeviceTest" || die "AI客户端或迁移测试未通过"
-run_suite c3 "$PKGDOT.C3DeviceTest" || die "C3 练习、PIN、打印批次测试未通过"
-run_suite student-role "$PKGDOT.StudentRoleDeviceTest" || die "学生角色隔离测试未通过"
-run_suite textbook "$PKGDOT.TextbookDeviceTest" || die "教材测试未通过"
-run_suite backup "$PKGDOT.BackupDeviceTest" || die "加密备份恢复测试未通过"
+# Continue independent suites even after one failure, but never mark the run green.
+FAILED_SUITES=()
+check_suite() { local label="$1"; shift; run_suite "$label" "$@" || FAILED_SUITES+=("$label"); }
+check_suite device-repository "$PKGDOT.data.ClosedLoopRepositoryTest,$PKGDOT.ui.EntryViewModelSaveFailureTest"
+check_suite device-e2e "$PKGDOT.ClosedLoopE2ETest"
+check_suite student-pdf "$PKGDOT.StudentPdfDeviceTest"
+check_suite original-evidence "$PKGDOT.EvidenceDeviceTest"
+check_suite upload-review "$PKGDOT.UploadReviewDeviceTest"
+check_suite ai-client "$PKGDOT.AiDeviceTest"
+check_suite c3 "$PKGDOT.C3DeviceTest"
+check_suite student-role "$PKGDOT.StudentRoleDeviceTest"
+check_suite textbook "$PKGDOT.TextbookDeviceTest"
+check_suite backup "$PKGDOT.BackupDeviceTest"
 adb exec-out run-as "$PKG" cat files/synthetic-student-pdf.png > "$OUT/synthetic-student-pdf.png"
 [ -s "$OUT/synthetic-student-pdf.png" ] || die "缺少合成PDF渲染证据"
+
+if [ "${#FAILED_SUITES[@]}" -gt 0 ]; then
+  die "独立设备测试失败: ${FAILED_SUITES[*]}"
+fi
 
 # 2) 杀进程重启（不清数据）：phaseA → force-stop → 查盘上数据库 → 真实启动 → force-stop → phaseB
 run_suite restart-phaseA "$PKGDOT.RestartPersistenceTest#phaseA_createAndConfirm" || die "重启测试 phaseA 未通过"

@@ -35,6 +35,15 @@ import top.haice.errorhunter.claude.data.UploadCrop
 @Composable
 internal fun RectangleCropDialog(store:EvidenceStore,path:String,initial:UploadCrop,
     onDismiss:()->Unit,onApply:(UploadCrop)->Unit,previous:List<UploadCrop> = emptyList()) {
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        RectangleCropContent(store,path,initial,onDismiss,onApply,previous)
+    }
+}
+
+/** Can also live inside the existing upload dialog, avoiding window recreation. */
+@Composable
+internal fun RectangleCropContent(store:EvidenceStore,path:String,initial:UploadCrop,
+    onDismiss:()->Unit,onApply:(UploadCrop)->Unit,previous:List<UploadCrop> = emptyList()) {
     var bitmap by remember(path,initial.rotation){mutableStateOf<Bitmap?>(null)}
     var failed by remember(path,initial.rotation){mutableStateOf(false)}
     var start by remember(path,initial){mutableStateOf(Offset(initial.left,initial.top))}
@@ -53,19 +62,22 @@ internal fun RectangleCropDialog(store:EvidenceStore,path:String,initial:UploadC
                 } finally {if(rotated!==raw)raw.recycle()}
             }
         } catch(e:CancellationException){throw e}
-        catch(_:OutOfMemoryError){failed=true}
-        catch(_:Exception){failed=true}
+        catch(_:OutOfMemoryError){failed=true;android.util.Log.w("RectangleCrop","preview memory exhausted")}
+        catch(e:Exception){failed=true;android.util.Log.w("RectangleCrop","preview failed: "+e.javaClass.simpleName)}
     }
     val selected=UploadCrop.fromRectangle(start.x,start.y,end.x,end.y,initial.rotation)
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(Modifier.fillMaxSize().safeDrawingPadding().testTag("rectangle_crop_dialog")) {
+    Surface(Modifier.fillMaxSize().safeDrawingPadding().testTag("rectangle_crop_dialog")) {
             Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("框选一道错题",style=MaterialTheme.typography.titleLarge)
                 Text("在整张原图上拖出矩形，尽量包括题干与孩子作答。原图不会改变。")
                 Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                     val b=bitmap
                     if(b==null) {
-                        if(failed)Text("无法读取图片，请取消后重新选择。",modifier=Modifier.testTag("rectangle_crop_failed")) else CircularProgressIndicator()
+                        if(failed)Text("无法读取图片，请取消后重新选择。",modifier=Modifier.testTag("rectangle_crop_failed"))
+                        else Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            Text("正在读取完整原图…",modifier=Modifier.testTag("rectangle_crop_loading"))
+                        }
                     } else {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val w=constraints.maxWidth.toFloat()
@@ -113,6 +125,5 @@ internal fun RectangleCropDialog(store:EvidenceStore,path:String,initial:UploadC
                         modifier=Modifier.testTag("rectangle_crop_apply")){Text("应用框选")}
                 }
             }
-        }
     }
 }

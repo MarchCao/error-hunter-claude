@@ -127,11 +127,16 @@ internal fun UploadReviewDialog(
     fun select(i: Int) {
         if (!dragging && !submitted) { index = i; expanded = false }
     }
-    // Do not stack two full-screen platform dialogs. Keep state in this
-    // composable while the crop editor temporarily owns the window.
-    if (!rectangleOpen) Dialog(onDismissRequest = { if (!submitted) onDismiss() },
+    // One platform window for both modes. Crop decoding runs in the
+    // dialog composition itself, with no overlapping window lifecycle.
+    Dialog(onDismissRequest = { if (rectangleOpen) rectangleOpen=false else if (!submitted) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+        if(rectangleOpen) {
+            RectangleCropContent(store,path,crops.getValue(path),onDismiss={rectangleOpen=false},onApply={crop->
+                rectangleOpen=false
+                edit(crop)
+            })
+        } else Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     TextButton(onClick = onDismiss, enabled = !submitted,
@@ -244,12 +249,6 @@ internal fun UploadReviewDialog(
                 }, modifier = Modifier.fillMaxWidth().testTag("upload_send")) { Text("确认发送") }
             }
         }
-    }
-    if(rectangleOpen) {
-        RectangleCropDialog(store,path,crops.getValue(path),onDismiss={rectangleOpen=false},onApply={crop->
-            rectangleOpen=false
-            edit(crop)
-        })
     }
 }
 
