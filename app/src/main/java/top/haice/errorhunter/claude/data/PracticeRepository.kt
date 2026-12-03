@@ -11,7 +11,8 @@ import java.util.UUID
 data class StudentChoice(val id: String, val number: Int, val stem: String, val cleanImagePath: String?, val kind: PracticeKind)
 data class StudentQueue(val items: List<StudentChoice>, val due: Int, val remaining: Int, val overQuota: Int, val nextDate: LocalDate?)
 data class StudentPractice(val id: String, val item: StudentChoice, val hintUsed: Boolean,
-    val answerRevealed: Boolean, val submitted: Boolean, val responseText: String?, val answer: String?)
+    val answerRevealed: Boolean, val submitted: Boolean, val responseText: String?, val answer: String?,
+    val numericInput: Boolean = false, val answerCheck: AnswerCheck = AnswerCheck.MANUAL, val hintText: String? = null)
 
 class PracticeRepository(private val db: AppDatabase, private val errors: ErrorRepository, private val clock: FamilyClock) {
     private val dao = db.errorDao()
@@ -55,7 +56,12 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
     private suspend fun view(childId: String, session: PracticeSessionEntity): StudentPractice {
         val (q, item) = checked(childId,session)
         return StudentPractice(session.id,item,session.hintUsed,session.answerRevealed,session.submitted,session.responseText,
-            q.correctAnswer.takeIf { session.submitted })
+            q.correctAnswer.takeIf { session.submitted },
+            PracticeFeedback.numericMode(q.stemText,q.correctAnswer,q.answerType,q.needsCleanImage || q.cleanImagePath != null),
+            if (session.submitted && !session.answerRevealed)
+                PracticeFeedback.grade(q.stemText,q.correctAnswer,q.answerType,q.needsCleanImage || q.cleanImagePath != null,session.responseText)
+            else AnswerCheck.MANUAL,
+            PracticeFeedback.hint(q.primaryNodeId).takeIf { session.hintUsed && !session.submitted })
     }
 
     suspend fun start(childId: String, questionId: String, kind: PracticeKind): StudentPractice = db.withTransaction {
@@ -111,7 +117,13 @@ class PracticeRepository(private val db: AppDatabase, private val errors: ErrorR
         // A stale or over-quota session may record history but never advance the schedule.
         val formalAllowed = s.day==today.toString() && dao.formalAppCount(childId,start,end)<ReviewQueue.DAILY_LIMIT &&
             q.id !in dao.formalAppDone(start,end)
-        val ev = ReviewEvent(idempotent,q.id,ReviewSource.APP,kind,result,s.hintUsed,s.answerRevealed,false,
+        // Never trust a client-supplied positive result for deterministically gradable answers.
+        val checkedResult = if (s.submitted && !s.answerRevealed &&
+            result in setOf(ReviewResult.INDEPENDENT_CORRECT,ReviewResult.HINT_CORRECT)) {
+            if (PracticeFeedback.grade(q.stemText,q.correctAnswer,q.answerType,q.needsCleanImage || q.cleanImagePath != null,s.responseText)
+                == AnswerCheck.WRONG) ReviewResult.WRONG else result
+        } else result
+        val ev = ReviewEvent(idempotent,q.id,ReviewSource.APP,kind,checkedResult,s.hintUsed,s.answerRevealed,false,
             clock.nowMillis(),expectedStateRevision=if(kind==PracticeKind.SCHEDULED && !formalAllowed) -1 else s.stateRevision,
             responseText=s.responseText)
         val out = applyEvent(state,ev,today)

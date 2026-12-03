@@ -222,4 +222,23 @@ class C3DeviceTest {
             assertFalse(store.enabled())
         }finally{if(store.enabled()){runCatching{store.disable("246810")};runCatching{store.disable("579163")}}}
     }
+    @Test fun wrongNumericAnswerCannotAdvanceEvenIfCallerClaimsCorrect()=runBlocking {
+        fixture{f->
+            val id=f.add("0.024×35","0.84")
+            f.day(1)
+            val p=f.practice.start(f.child,id,PracticeKind.SCHEDULED)
+            assertTrue(p.numericInput);assertNull(p.answer);assertNull(p.hintText)
+            val submitted=f.practice.submit(f.child,p.id,"0.084")
+            assertEquals(AnswerCheck.WRONG,submitted.answerCheck)
+            val outcome=f.practice.finish(f.child,p.id,ReviewResult.INDEPENDENT_CORRECT)
+            assertEquals(ReviewResult.WRONG,outcome.history!!.result)
+            assertEquals(0,outcome.newState.stage)
+            f.day(2)
+            val next=f.practice.start(f.child,id,PracticeKind.SCHEDULED)
+            assertNotNull(f.practice.hint(f.child,next.id).hintText)
+            assertEquals(AnswerCheck.CORRECT,f.practice.submit(f.child,next.id,"0.840").answerCheck)
+            assertEquals(ReviewResult.HINT_CORRECT,f.practice.finish(f.child,next.id,ReviewResult.INDEPENDENT_CORRECT).history!!.result)
+        }
+    }
+
 }

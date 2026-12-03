@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.haice.errorhunter.claude.AppContainer
@@ -30,6 +32,9 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
     var message by remember {mutableStateOf("")}
     var refresh by remember {mutableIntStateOf(0)}
     var reviewedNode by remember { mutableStateOf<String?>(null) }
+    var continuous by remember { mutableStateOf(false) }
+    var completed by remember { mutableIntStateOf(0) }
+    var sessionTotal by remember { mutableIntStateOf(0) }
     LaunchedEffect(kind,refresh) {
         try {queue=repo.queue(child.id,kind)}
         catch(e:CancellationException){throw e}
@@ -45,6 +50,19 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
             finally{busy=false}
         }
     }
+    suspend fun begin(id:String) {
+        active=repo.start(child.id,id,kind);input=active?.responseText.orEmpty();message="";reviewedNode=null
+    }
+    suspend fun finishCurrent(current:StudentPractice,result:ReviewResult) {
+        val outcome=repo.finish(child.id,current.id,result)
+        message=if(outcome.stateChanged) "已记录，下次复习：${outcome.newState.nextReviewDate ?: \"本题已掌握\"}"
+            else "已记录本次练习，不推进正式复测"+if(outcome.suggestRestartCycle)"；请家长判断是否重启周期" else ""
+        if(result==ReviewResult.DONT_KNOW) message="已记录不会做，请家长讲解。"+message
+        reviewedNode=repo.completedTextbookNode(child.id,current.id)
+        active=null
+        if(continuous) completed++
+        queue=null;refresh++
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
@@ -53,8 +71,10 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
         }
         val current=active
         if(current==null) {
-            listOf(PracticeKind.SCHEDULED to "今日到期",PracticeKind.IMMEDIATE to "当天订正",PracticeKind.FREE to "自由练习").forEach{(k,label)->
-                FilterChip(selected=kind==k,onClick={kind=k;queue=null;message="";reviewedNode=null},label={Text(label)})
+            if(!continuous) Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                listOf(PracticeKind.SCHEDULED to "今日到期",PracticeKind.IMMEDIATE to "当天订正",PracticeKind.FREE to "自由练习").forEach{(k,label)->
+                    FilterChip(selected=kind==k,enabled=!busy,onClick={kind=k;queue=null;message="";reviewedNode=null},label={Text(label)})
+                }
             }
             val list=queue
             if(list==null)Text("读取练习…")
@@ -64,50 +84,72 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
                     if(list.overQuota>0)Text("超出今日配额 ${list.overQuota} 道，留待以后完成")
                     if(list.items.isEmpty())Text(list.nextDate?.let{"下次复习 $it"} ?: "今天没有需要做的题")
                 } else Text("此练习只记录结果，不推进延迟复测阶段。")
-                list.items.forEach{q->
-                    OutlinedButton(enabled=!busy,onClick={run{active=repo.start(child.id,q.id,kind);input=active?.responseText.orEmpty();message="";reviewedNode=null}},
+                if(kind==PracticeKind.SCHEDULED && list.items.isNotEmpty() && (!continuous || completed<sessionTotal)) {
+                    Button(enabled=!busy,onClick={run{
+                        if(!continuous){sessionTotal=list.items.size;completed=0;continuous=true}
+                        begin(list.items.first().id)
+                    }},modifier=Modifier.fillMaxWidth().testTag("student_start_daily")) {
+                        Text(if(continuous) "下一题" else "开始今日复习（${list.items.size}道）")
+                    }
+                }
+                if(continuous && (list.items.isEmpty() || completed>=sessionTotal)) {
+                    Text("本轮完成 $completed 道，休息一下吧！",style=MaterialTheme.typography.titleMedium)
+                    TextButton(onClick={continuous=false;completed=0;sessionTotal=0}){Text("返回复习首页")}
+                }
+                if(!continuous) list.items.forEach{q->
+                    OutlinedButton(enabled=!busy,onClick={run{begin(q.id)}},
                         modifier=Modifier.fillMaxWidth().testTag("student_question")) { Text("第 ${q.number} 题  "+q.stem.take(80)) }
                 }
                 if(kind!=PracticeKind.SCHEDULED&&list.items.isEmpty())Text("暂无题目")
             }
         } else {
-            TextButton(enabled=!busy,onClick={active=null;refresh++;message=""}){Text("返回列表（保留提示和作答状态）")}
+            if(continuous) Text("今日复习 · ${completed+1}/$sessionTotal",style=MaterialTheme.typography.titleMedium)
+            TextButton(enabled=!busy,onClick={active=null;continuous=false;refresh++;message=""}){Text("返回列表（保留提示和作答状态）")}
             Text("第 ${current.item.number} 题",style=MaterialTheme.typography.titleLarge)
             Text(current.item.stem,modifier=Modifier.testTag("student_stem"))
             current.item.cleanImagePath?.let{CleanImagePreview(container.cleanImages,it)}
             if(!current.submitted) {
-                OutlinedTextField(input,{input=it},label={Text("写下你的答案或计算过程")},minLines=3,
+                OutlinedTextField(input,{input=it},label={Text(if(current.numericInput)"输入计算结果" else "写下你的答案或计算过程")},
+                    minLines=if(current.numericInput)1 else 3,singleLine=current.numericInput,
+                    keyboardOptions=KeyboardOptions(keyboardType=if(current.numericInput) KeyboardType.Decimal else KeyboardType.Text),
                     enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("student_response"))
-                if(current.hintUsed)Text("提示：先读清题意，找已知量与要求，检查单位，再列式。")
+                if(current.numericInput) Text("可以在纸上计算，只输入最终数字。",style=MaterialTheme.typography.bodySmall)
+                current.hintText?.let { Text("提示：$it") }
                 TextButton(enabled=!busy&&!current.hintUsed,onClick={run{active=repo.hint(child.id,current.id)}}){Text("看提示")}
-                Button(enabled=!busy&&input.isNotBlank(),onClick={
+                Button(enabled=!busy&&input.isNotBlank()&&(!current.numericInput||PracticeFeedback.validNumericInput(input)),onClick={
                     focus.clearFocus()
                     run{active=repo.submit(child.id,current.id,input)}
                 },
                     modifier=Modifier.fillMaxWidth().testTag("student_submit")){Text("提交作答")}
                 TextButton(enabled=!busy,onClick={run{
-                    repo.finish(child.id,current.id,ReviewResult.DONT_KNOW);reviewedNode=repo.completedTextbookNode(child.id,current.id);active=null;refresh++;message="已记录不会做，请家长讲解"
+                    finishCurrent(current,ReviewResult.DONT_KNOW)
                 }}){Text("不会做")}
                 TextButton(enabled=!busy,onClick={run{active=repo.reveal(child.id,current.id)}}){Text("直接看答案（不能算独立做对）")}
             } else {
                 Text("你的作答：${current.responseText.orEmpty()}")
                 Text("参考答案：${current.answer.orEmpty()}",modifier=Modifier.testTag("student_answer"))
+                if(current.answerCheck!=AnswerCheck.MANUAL && !current.answerRevealed) {
+                    val correct=current.answerCheck==AnswerCheck.CORRECT
+                    Text(if(correct) (if(current.hintUsed)"提示后做对" else "独立做对") else "这次还没有做对",
+                        color=if(correct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    Button(enabled=!busy,onClick={run{finishCurrent(current,
+                        if(correct) ReviewResult.INDEPENDENT_CORRECT else ReviewResult.WRONG)}},
+                        modifier=Modifier.fillMaxWidth().testTag("student_auto_result")){Text("记录结果并继续")}
+                } else {
+                if(!current.answerRevealed) Text("这道题需要人工核对；请根据参考答案如实记录。",style=MaterialTheme.typography.bodySmall)
                 val options=if(current.answerRevealed) listOf(ReviewResult.WRONG to "看过答案，记为做错",ReviewResult.DONT_KNOW to "不会做")
                     else if(current.hintUsed) listOf(ReviewResult.HINT_CORRECT to "提示后做对",ReviewResult.WRONG to "做错了",ReviewResult.DONT_KNOW to "不会做")
                     else listOf(ReviewResult.INDEPENDENT_CORRECT to "独立做对",ReviewResult.WRONG to "做错了",ReviewResult.DONT_KNOW to "不会做")
                 options.forEach{(r,label)->
                     Button(enabled=!busy,onClick={run{
-                        val outcome=repo.finish(child.id,current.id,r)
-                        message=if(outcome.stateChanged) "已记录，下次复习：${outcome.newState.nextReviewDate ?: "已掌握"}"
-                            else "已记录本次练习，不推进正式复测"+if(outcome.suggestRestartCycle)"；请家长判断是否重启周期" else ""
-                        reviewedNode=repo.completedTextbookNode(child.id,current.id)
-                        active=null;refresh++
+                        finishCurrent(current,r)
                     }},modifier=Modifier.fillMaxWidth().testTag("student_result_${r.name}")){Text(label)}
+                }
                 }
             }
         }
         if(message.isNotBlank()) Text(message,modifier=Modifier.testTag("student_message"))
-        if(active==null) reviewedNode?.let { node ->
+        if(active==null && !continuous) reviewedNode?.let { node ->
             Text("本题结果已登记，现在可以回顾教材，不改变本次复测结果。")
             TextbookReview(container,child.id,child.term,node,false)
         }
