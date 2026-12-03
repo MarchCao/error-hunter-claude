@@ -151,4 +151,39 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
         val providerMs = (ms as? Number)?.toDouble()?.takeIf { it.isFinite() && it in 0.0..300000.0 && it % 1.0 == 0.0 }?.toLong()
         return Result(envelope, reply.body, android.os.SystemClock.elapsedRealtime() - started, providerMs)
     }
+    /** Experimental transport. Caller must provide the exact reviewed JPEG, after
+     * explicit parental consent. Not wired to a UI action until review is complete.
+     */
+    internal suspend fun analyzePage(settings:ProxySettings,requestId:String,tree:KnowledgeTree,
+        approvedJpeg:ByteArray,repeatApproved:Boolean=false):top.haice.errorhunter.claude.domain.PageAnalysisSnapshot {
+        val exact=approvedJpeg.copyOf()
+        require(exact.size in 1..3*1024*1024){"整页图片过大，未发送"}
+        val guard=checkNotNull(recentGuard){"重复计费保护未初始化，未发送"}
+        val base=ProxyAddress.normalize(settings.baseUrl,top.haice.errorhunter.claude.BuildConfig.DEBUG)
+        val healthReply=request(Request.Builder().url("$base/health").build())
+        require(healthReply.code==200){"代理未就绪"}
+        val health=JSONObject(healthReply.body)
+        require(health.optString("status")=="ready"&&health.opt("mock_mode")==false&&
+            health.opt("key_configured")==true&&health.opt("real_analysis_enabled")==true&&
+            health.opt("pricing_confirmed")==true&&health.opt("page_analysis_enabled")==true){"整页AI未启用，未发送"}
+        val model=health.getString("model")
+        require(model.matches(Regex("[A-Za-z0-9._-]{1,100}"))){"代理模型配置无效"}
+        val nodes=tree.leaves()
+        val body=withContext(Dispatchers.Default){
+            val candidates=JSONArray()
+            nodes.forEach{candidates.put(JSONObject().put("id",it.id).put("name",it.name))}
+            val image=JSONObject().put("role","original").put("mime","image/jpeg")
+                .put("base64",Base64.encodeToString(exact,Base64.NO_WRAP))
+            JSONObject().put("request_id",requestId).put("schema_version",1).put("subject","math")
+                .put("grade",5).put("knowledge_tree_version",tree.version).put("images",JSONArray().put(image))
+                .put("candidate_nodes",candidates).put("parent_note","").put("operation","page_analysis").toString()
+        }
+        guard.claim(listOf(exact),repeatApproved)
+        val reply=request(Request.Builder().url("$base/v1/analyze-page").header("Authorization","Bearer "+settings.token)
+            .post(body.toRequestBody("application/json".toMediaType())).build())
+        if(reply.code!=200)error("整页AI分析失败（HTTP ${reply.code}）；可能已产生费用，不会自动重试")
+        return top.haice.errorhunter.claude.domain.PageAnalysisValidator.parse(reply.body,
+            AnalysisContext(requestId,nodes.map{it.id}.toSet(),false),model,exact)
+    }
+
 }
