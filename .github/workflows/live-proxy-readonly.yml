@@ -1,0 +1,38 @@
+name: Live proxy read-only diagnostics
+on:
+  push:
+    branches: ['qa/live-proxy-readonly-20261203']
+    paths: ['.github/workflows/live-proxy-readonly.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Probe health, device status and route gates (no paid calls)
+        shell: python
+        run: |
+          import json, secrets, urllib.request, urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          base="https://ai.haicechina.com"
+          def probe(path,post=False,token=None):
+              h={"Accept":"application/json"}
+              if post: h["Content-Type"]="application/json"
+              if token: h["Authorization"]="Bearer "+token
+              q=urllib.request.Request(base+path,data=b"{}" if post else None,headers=h)
+              try:
+                  with opener.open(q,timeout=20) as r: code,raw=r.status,r.read(8192)
+              except urllib.error.HTTPError as e: code,raw=e.code,e.read(8192)
+              d=json.loads(raw)
+              print(path,code,{k:d[k] for k in ("status","runtime_revision","upstream_verified","page_analysis_enabled") if k in d},"error",d.get("error",{}).get("code"),flush=True)
+              return code,d
+          health,h=probe("/health")
+          anonymous,_=probe("/v1/analyze",True)
+          status,d=probe("/v1/device/status",True,secrets.token_hex(32))
+          page,_=probe("/v1/analyze-page",True)
+          assert health==200 and anonymous==401
+          assert status==200 and d.get("status")=="missing"
+          assert page in (401,404)
