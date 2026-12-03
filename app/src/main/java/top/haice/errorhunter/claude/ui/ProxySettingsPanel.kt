@@ -42,7 +42,18 @@ fun ProxySettingsPanel(store: ProxySettingsStore) {
         catch (_: Exception) { message = "代理配置无法解密，请清除后重新设置" }
     }
     SectionCard(title = "AI代理（家长）") {
-        Text(if(configured)"家庭AI连接已保存（实际识别时验证服务）" else "首次启用家庭AI无需填写地址或密钥")
+        Text(if(configured)"家庭AI配置已保存，连接状态可单独检查" else "首次启用家庭AI无需填写地址或密钥")
+        if(configured) Button(enabled=!busy,onClick={
+            busy=true
+            scope.launch{
+                try {
+                    val settings=store.load()?:error("代理配置不存在")
+                    message=top.haice.errorhunter.claude.data.AnalysisClient().checkConnection(settings)
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){message="连接检查失败，未发送图片"}
+                finally{busy=false}
+            }
+        },modifier=Modifier.fillMaxWidth()){Text(if(busy)"检查中…" else "测试AI连接（免费）")}
         if(!configured){
             Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(checked=policy,onCheckedChange={policy=it},enabled=!busy)
