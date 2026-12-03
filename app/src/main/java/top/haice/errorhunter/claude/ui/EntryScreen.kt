@@ -107,8 +107,8 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
     var originalPaths by rememberSaveable { mutableStateOf(ArrayList(init.originalImagePaths)) }
     var cleanPath by rememberSaveable { mutableStateOf(init.cleanImagePath) }
     var cleanVerified by rememberSaveable { mutableStateOf(init.cleanImageVerified) }
-    var prepared by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
-    var sendDialog by remember { mutableStateOf(false) }
+    // Review holds an immutable ordered snapshot; never save upload consent across recreation.
+    var sendPaths by remember { mutableStateOf<List<String>?>(null) }
     var configured by remember { mutableStateOf(false) }
     LaunchedEffect(container) { configured = runCatching { container.proxySettings.load() != null }.getOrDefault(false) }
     var imageBusy by remember { mutableStateOf(false) }
@@ -177,13 +177,12 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
 
         EvidencePanel(container.originals, originalPaths, locked,
             onBusy = { imageBusy = it }, onPaths = {
-                originalPaths = ArrayList(it); prepared = prepared.filterKeys { path -> path in it }; push()
-            }, preparedPaths = prepared.keys, onPrepared = { path, bytes ->
-                prepared = if (bytes == null) prepared - path else prepared + (path to bytes)
+                originalPaths = ArrayList(it); push()
             })
         SectionCard(title = "千问 AI 分析") {
             if (!configured) Text("AI未配置。可继续手工录入；在「我的」设置真实代理后使用。")
-            else Text("已准备脱敏副本 ${prepared.keys.count { it in originalPaths }} / ${originalPaths.size}")
+            else if (originalPaths.isEmpty()) Text("先拍照或从相册选图。")
+            else Text("已选择 ${originalPaths.size} 张原图。点击分析后预览上传副本，可选旋转或裁剪。")
             if (ui.analyzing) {
                 CircularProgressIndicator()
                 var elapsed by remember { mutableStateOf(0) }
@@ -196,9 +195,9 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
                 Text("正在等待真实分析 · ${elapsed} 秒，草稿已保存")
                 TextButton(onClick = { vm.cancelAnalysis() }) { Text("停止等待（可能已计费）") }
             } else {
-                Button(enabled = configured && !locked && originalPaths.isNotEmpty() &&
-                    originalPaths.all { it in prepared }, onClick = { sendDialog = true },
-                    modifier = Modifier.fillMaxWidth().testTag("entry_analyze")) { Text("核对并发送脱敏副本") }
+                Button(enabled = configured && !locked && originalPaths.isNotEmpty(), onClick = {
+                    if (sendPaths == null) sendPaths = originalPaths.toList()
+                }, modifier = Modifier.fillMaxWidth().testTag("entry_analyze")) { Text("千问 AI 分析") }
             }
             ui.analysis?.let { envelope ->
                 Text("上次AI建议（供家长核对，手工修订后以当前表单为准）")
@@ -311,26 +310,19 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         }
     }
 
-    if (sendDialog) {
-        var agree by remember { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { sendDialog = false },
-            title = { Text("确认发送给阿里云百炼？") },
-            text = {
-                Column {
-                    Text("仅发送刚才核对的 JPEG 副本和标准知识点候选，不发送孩子档案或原始照片文件。模型分析可能产生费用；结果会作为建议填入空白字段，保留已有手工录入内容，请随后核对。一次只分析一道题。")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = agree, onCheckedChange = { agree = it })
-                        Text("我是监护人，已确认副本无姓名、学校等个人信息，了解供应商政策及费用并同意本次发送")
+    sendPaths?.let { paths ->
+        // Closing/replacing the draft cannot leave a valid consent for an old image.
+        if (paths == originalPaths.toList() && configured && !locked) {
+            UploadReviewDialog(container.originals, paths, onDismiss = { sendPaths = null },
+                onSend = { approvedPaths, copies ->
+                    sendPaths = null
+                    if (approvedPaths == originalPaths.toList() && configured && !locked) {
+                        vm.analyze(container, approvedPaths, copies)
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = agree && !locked && originalPaths.all { it in prepared }, onClick = {
-                    sendDialog = false
-                    vm.analyze(container, originalPaths.toList(), originalPaths.map { prepared.getValue(it) })
-                }) { Text("确认发送") }
-            },
-            dismissButton = { TextButton(onClick = { sendDialog = false }) { Text("取消") } })
+                })
+        } else {
+            LaunchedEffect(paths, originalPaths, configured, locked) { sendPaths = null }
+        }
     }
     if (pickerOpen) {
         KnowledgePickerDialog(
