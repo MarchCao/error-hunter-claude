@@ -33,3 +33,24 @@ class DeviceAccessTests(unittest.IsolatedAsyncioTestCase):
         key=device_id("f"*64);await r.request(key)
         self.assertEqual(await r.approve(key),"capacity")
         self.assertEqual(r.status(key),"pending")
+
+    async def test_owner_explicit_preapproval_when_pending_queue_full(self):
+        s=Storage();r=DeviceRegistry(s,clock=lambda:100)
+        for i in range(r.MAX_PENDING):
+            await r.request(device_id(f"{i:064x}"))
+        identity=device_id("e"*64)
+        self.assertEqual(await r.request(identity),"capacity")
+        self.assertEqual(await r.approve(identity),"missing")
+        self.assertEqual(await r.approve(identity,preapprove=True),"active")
+        self.assertEqual(await r.request(identity),"active")
+        self.assertEqual(await r.revoke(identity),"revoked")
+        self.assertEqual(await r.approve(identity,preapprove=True),"revoked")
+    async def test_expired_pending_can_be_explicitly_approved_but_active_limit_remains(self):
+        s=Storage();r=DeviceRegistry(s,clock=lambda:100)
+        identity=device_id("d"*64);await r.request(identity)
+        r=DeviceRegistry(s,clock=lambda:100+r.TTL)
+        self.assertEqual(await r.approve(identity),"missing")
+        self.assertEqual(await r.approve(identity,preapprove=True),"active")
+        for i in range(r.MAX_ACTIVE-1):
+            self.assertEqual(await r.approve(device_id(f"{i:064x}"),preapprove=True),"active")
+        self.assertEqual(await r.approve(device_id("f"*64),preapprove=True),"capacity")

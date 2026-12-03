@@ -13,3 +13,6 @@ One-time deployment, diagnostics and device-approval workflows were removed from
 
 ## Verification gates
 A new unprivileged branch push has no secret-bearing deployment or paid-call job. Only a separately authorized production operation may deploy. Confirm the Worker still responds and existing devices remain authorized after any future credential rotation. Never rotate the device registry or Baidu vault as part of unrelated deployment cleanup.
+
+## Device enrollment recovery (review-only)
+Public pending capacity remains bounded; a full queue can still deny normal enrollment. The owner may explicitly preapprove an out-of-band verified fingerprint using the existing owner-authenticated approval endpoint and JSON `preapprove: true`. This does not bypass the active-device limit or revive revoked devices. Never preapprove fingerprints sent by unknown parties. WAF rate limiting or invitation-based enrollment remains a separate production hardening step.

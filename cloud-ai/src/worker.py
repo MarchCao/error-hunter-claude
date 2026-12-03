@@ -103,9 +103,11 @@ class FamilyAI(DurableObject):
                     try:
                         body=load_json(await limited_body(raw_http(req).body,1024))
                         identity=body.get("device_id")
+                        preapprove=body.get("preapprove",False)
                         if not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{64}",identity): raise ValueError()
-                    except Exception: return err(400,"invalid_device","设备编号无效")
-                    state=await (registry.approve(identity) if p.endswith("approve") else registry.revoke(identity))
+                        if type(preapprove) is not bool or (preapprove and not p.endswith("approve")): raise ValueError()
+                    except Exception: return err(400,"invalid_device","设备编号或审批参数无效")
+                    state=await (registry.approve(identity,preapprove=preapprove) if p.endswith("approve") else registry.revoke(identity))
                     return respond(200,{"status":state,"device_id":identity})
                 if owner: return err(400,"invalid_device","管理员凭据不能用于设备注册")
                 identity=device_id(token)

@@ -31,11 +31,19 @@ class DeviceRegistry:
         self.sql.exec("INSERT INTO family_devices VALUES (?,'pending',?)",identity,now)
         await self.storage.sync()
         return self.status(identity)
-    async def approve(self,identity):
-        if self.status(identity)!="pending": return self.status(identity)
+    async def approve(self,identity,preapprove=False):
+        state=self.status(identity)
+        if state!="pending" and not (preapprove is True and state=="missing"):
+            return state
         if self.count("SELECT COUNT(*) AS n FROM family_devices WHERE status='active'")>=self.MAX_ACTIVE:
             return "capacity"
-        self.sql.exec("UPDATE family_devices SET status='active' WHERE id=? AND status='pending'",identity)
+        if state=="missing":
+            # Owner explicitly approves a verified fingerprint even if the public
+            # pending queue is full. Never evict or reactivate revoked devices.
+            self.sql.exec("DELETE FROM family_devices WHERE id=? AND status='pending' AND created<=?",identity,self.clock()-self.TTL)
+            self.sql.exec("INSERT INTO family_devices VALUES (?,'active',?)",identity,self.clock())
+        else:
+            self.sql.exec("UPDATE family_devices SET status='active' WHERE id=? AND status='pending'",identity)
         await self.storage.sync()
         return self.status(identity)
     async def revoke(self,identity):
