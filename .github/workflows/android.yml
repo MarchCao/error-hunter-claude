@@ -1,7 +1,7 @@
-name: C2 page review efficiency QA (no release or paid AI)
+name: C2 family UX and connectivity QA (no release or paid AI)
 on:
   push:
-    branches: ['review/c2-page-review-efficiency']
+    branches: ['review/c2-family-ux-connectivity']
 
 concurrency:
   group: android-${{ github.event.pull_request.number || github.ref }}
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # PR 默认 checkout 的是 merge 提交；这里固定为被测的 head 提交，APK 内嵌的 SHA 才与 PR 页面一致
-          ref: c01f25606a92ab48112ac6731ea0dead842cc18b
+          ref: f8e294c4ea0522e535989e210256242b0dd023b4
           fetch-depth: 0
 
       - id: meta
@@ -166,7 +166,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: c01f25606a92ab48112ac6731ea0dead842cc18b
+          ref: f8e294c4ea0522e535989e210256242b0dd023b4
 
       - uses: actions/download-artifact@v4
         with:
@@ -217,7 +217,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: c01f25606a92ab48112ac6731ea0dead842cc18b
+          ref: f8e294c4ea0522e535989e210256242b0dd023b4
       - uses: actions/download-artifact@v4
         with:
           name: apk-and-reports
