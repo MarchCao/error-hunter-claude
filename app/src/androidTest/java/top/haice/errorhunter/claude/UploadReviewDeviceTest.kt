@@ -17,6 +17,9 @@ import org.junit.runner.RunWith
 import top.haice.errorhunter.claude.data.EvidenceStore
 import top.haice.errorhunter.claude.data.UploadCrop
 import top.haice.errorhunter.claude.ui.UploadReviewDialog
+import top.haice.errorhunter.claude.ui.PageCandidateReview
+import top.haice.errorhunter.claude.data.PreparedPageIntake
+import top.haice.errorhunter.claude.domain.*
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
@@ -263,6 +266,37 @@ class UploadReviewDeviceTest {
             BitmapFactory.decodeByteArray(actual,0,actual.size,dimensions)
             assertTrue(dimensions.outWidth in 1..1000 && dimensions.outHeight in 1..1599)
         }
+    }
+
+    @Test fun pageCandidateSelectionRequiresIndividualImageReviewAndExplicitSave() {
+        val bitmap=Bitmap.createBitmap(400,600,Bitmap.Config.ARGB_8888)
+        val bytes=try {
+            bitmap.eraseColor(Color.WHITE)
+            java.io.ByteArrayOutputStream().use{out->check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,out));out.toByteArray()}
+        }finally{bitmap.recycle()}
+        val analysis=AnalysisResult("3.6÷0.4",AnswerType.NUMERIC,false,"0.9",null,"9",
+            emptyList(),listOf("M_DEC_DIV_02"),"M_DEC_DIV_02",ErrorType.RULE,EvidenceStatus.INFERRED,
+            null,null,null,null,null,StudentSummary(null,null,null),.5,listOf("需要核对"))
+        // UI-only synthetic snapshot. Repository/receipt validation is covered
+        // separately by AiDeviceTest; this callback never writes or calls AI.
+        val snapshot=PageAnalysisSnapshot("synthetic-page",Usage(100,50,.01),
+            listOf(PageCandidate(0,PageBox(0,0,1000,400),analysis),
+                PageCandidate(1,PageBox(0,600,1000,1000),analysis.copy(stemText="2+3",correctAnswer="5"))),
+            listOf(PageRejection(2,"invalid_item")),true,bytes,emptyMap())
+        val prepared=runBlocking{PreparedPageIntake.prepare(snapshot)}
+        var saved:Set<Int>?=null
+        compose.setContent { PageCandidateReview(prepared,false,"",onCancel={},onSave={saved=it}) }
+        compose.onNodeWithTag("page_candidate_save").assertIsNotEnabled()
+        compose.onNodeWithTag("page_candidate_select_0").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("page_candidate_inspect_0").performScrollTo().performClick()
+        waitEnabled("page_candidate_reviewed")
+        compose.onNodeWithTag("page_candidate_reviewed").performClick()
+        waitEnabled("page_candidate_select_0")
+        compose.onNodeWithTag("page_candidate_select_0").performClick()
+        compose.onNodeWithTag("page_candidate_select_0").assertIsOn()
+        compose.runOnIdle{assertNull(saved)}
+        compose.onNodeWithTag("page_candidate_save").assertIsEnabled().performClick()
+        compose.runOnIdle{assertEquals(setOf(0),saved)}
     }
 
 }
