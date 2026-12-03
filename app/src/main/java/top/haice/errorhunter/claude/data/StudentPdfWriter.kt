@@ -36,8 +36,52 @@ class StudentPdfWriter(private val context: Context, private val images: CleanIm
         try {
             val doc = PdfDocument()
             try {
-                // One question starts on a new page: stable question numbering and generous writing space.
-                for (item in items) {
+                // Pack consecutive short text-only calculation questions without
+                // changing their numbers or reducing their normal writing space.
+                // Keep the proven single-question renderer for everything else.
+                fun compact(item:StudentSheetItem):Boolean =
+                    item.cleanImagePath==null && item.workSpacePt<=60 &&
+                        item.stem.length<=40 &&
+                        item.stem.matches(Regex("[0-9０-９.．+＋\\-－−×*÷/()（）=＝?？ \\t]+")) &&
+                        item.stem.any { it.isDigit() }
+                var index=0
+                while(index<items.size) {
+                    val item=items[index]
+                    val group=items.drop(index).takeWhile(::compact).take(5)
+                    if(group.size>=2) {
+                        val layouts=group.map { q ->
+                            val title="第 ${q.number} 题    ${q.stem}"
+                            StaticLayout.Builder.obtain(title,0,title.length,text,CONTENT_WIDTH)
+                                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true).setLineSpacing(3f,1f).build()
+                        }
+                        val heights=layouts.map { it.height+100 }
+                        if(heights.sum()<=BODY_END-BODY_TOP) {
+                            val page=doc.startPage(PdfDocument.PageInfo.Builder(WIDTH,HEIGHT,++number).create())
+                            try {
+                                val canvas=page.canvas
+                                canvas.drawColor(Color.WHITE)
+                                canvas.drawText("数学错题练习"+(batchNo?.let{" · $it"}?:""),MARGIN.toFloat(),44f,header)
+                                var y=BODY_TOP.toFloat()
+                                layouts.forEachIndexed { i,layout ->
+                                    canvas.save()
+                                    canvas.translate(MARGIN.toFloat(),y)
+                                    layout.draw(canvas)
+                                    canvas.restore()
+                                    val workTop=y+layout.height+12
+                                    canvas.drawText("作答：",MARGIN.toFloat(),workTop+12,text)
+                                    for(line in 1..2) {
+                                        val baseline=workTop+line*27
+                                        canvas.drawLine(MARGIN.toFloat(),baseline,(WIDTH-MARGIN).toFloat(),baseline,footer)
+                                    }
+                                    y+=heights[i]
+                                }
+                                canvas.drawText("第 $number 页",MARGIN.toFloat(),(HEIGHT-24).toFloat(),footer)
+                            } finally { doc.finishPage(page) }
+                            index+=group.size
+                            continue
+                        }
+                    }
+                    index++
                     val layout = StaticLayout.Builder.obtain(item.stem, 0, item.stem.length, text, CONTENT_WIDTH)
                         .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true).setLineSpacing(3f, 1f).build()
                     val image = item.cleanImagePath?.let { path ->

@@ -110,4 +110,30 @@ class StudentPdfDeviceTest {
             }
         } finally { pdf.file.delete() }
     }
+    @Test
+    fun shortCalculationsPackIntoFewerPagesWithoutLosingQuestionRows() = runBlocking {
+        val writer=StudentPdfWriter(context,CleanImageStore(context))
+        val items=(1..5).map{StudentSheetItem(it,"0.024 × $it = ?",null,60)}
+        val pdf=writer.generate(items)
+        try {
+            assertEquals(1,pdf.pages)
+            val rendered=writer.preview(pdf,0)
+            try {
+                // Each of the five slots must render ink in its header / writing area.
+                val height=rendered.height
+                val ink=(0 until 5).map{i->
+                    val from=(192+i*220).coerceAtMost(height-1)
+                    val to=(from+170).coerceAtMost(height)
+                    var pixels=0
+                    for(y in from until to step 3) for(x in 72 until 1100 step 3) {
+                        val p=rendered.getPixel(x,y)
+                        if(Color.red(p)<100&&Color.green(p)<100&&Color.blue(p)<100)pixels++
+                    }
+                    pixels
+                }
+                assertTrue("all five rows must be visible: $ink",ink.all{it>10})
+            } finally {rendered.recycle()}
+        } finally {pdf.file.delete()}
+    }
+
 }

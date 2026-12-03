@@ -99,6 +99,17 @@ fun PrintBatchScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit) {
                         selected=candidates.filter{!it.mastered&&it.nextDate?.let{d->!d.isAfter(sunday)}==true}.take(50).map{it.id}.toSet()
                     }){Text("本周到期")}
                     TextButton(enabled=!busy,onClick={filter="未掌握";selected=candidates.filter{!it.mastered}.take(50).map{it.id}.toSet()}){Text("未掌握")}
+                    listOf(3,6).forEach{count->
+                        TextButton(enabled=!busy,onClick={
+                            val today=container.clock.today()
+                            filter="到期精选${count}题";practiceKind=PracticeKind.SCHEDULED
+                            val due=candidates.filter{!it.mastered&&it.nextDate?.let{d->!d.isAfter(today)}==true}
+                                .sortedWith(compareBy({it.nextDate},{it.number}))
+                            val seen=mutableSetOf<String>()
+                            val diverse=due.filter{it.nodeId?.let{n->seen.add(n)}==true}
+                            selected=(diverse+due.filter{it !in diverse}).take(count).map{it.id}.toSet()
+                        },modifier=Modifier.testTag("batch_quick_$count")){Text("到期精选${count}题")}
+                    }
                     TextButton(enabled=!busy,onClick={picker=true}){Text("按知识点")}
                     TextButton(enabled=!busy,onClick={selected=emptySet();filter="手选"}){Text("清空")}
                 }
