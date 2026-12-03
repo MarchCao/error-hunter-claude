@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -33,9 +35,14 @@ import top.haice.errorhunter.claude.data.local.ChildEntity
 internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()->Unit,onSaved:(Int,Int)->Unit) {
     val store=container.originals
     val scope=rememberCoroutineScope()
-    var page by remember{mutableStateOf<String?>(null)}
-    var crops by remember{mutableStateOf<List<UploadCrop>>(emptyList())}
-    var rotation by remember{mutableIntStateOf(0)}
+    var page by rememberSaveable(child.id){mutableStateOf<String?>(null)}
+    var crops by rememberSaveable(child.id,stateSaver=listSaver<List<UploadCrop>,String>(
+        save={list->list.map{c->listOf(c.left,c.top,c.right,c.bottom,c.rotation).joinToString(",")}},
+        restore={list->list.map{v->val a=v.split(",");UploadCrop(a[0].toFloat(),a[1].toFloat(),a[2].toFloat(),a[3].toFloat(),a[4].toInt())}}
+    )){mutableStateOf<List<UploadCrop>>(emptyList())}
+    var rotation by rememberSaveable(child.id){mutableIntStateOf(0)}
+    var suggestions by remember{mutableStateOf<List<UploadCrop>>(emptyList())}
+    var suggestedEdit by remember{mutableStateOf<UploadCrop?>(null)}
     var editing by remember{mutableStateOf<Int?>(null)}
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
@@ -50,7 +57,7 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
             scope.launch {
                 try {
                     val imported=store.importFrom(uri)
-                    page=imported;crops=emptyList();rotation=0;message=""
+                    page=imported;crops=emptyList();suggestions=emptyList();rotation=0;message=""
                 }catch(e:CancellationException){throw e}
                 catch(_:OutOfMemoryError){message="图片过大或内存不足，请换图"}
                 catch(_:Exception){message="读取试卷失败，之前的选题未修改"}
@@ -64,7 +71,7 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
             Text("整页试卷录入",style=MaterialTheme.typography.titleLarge)
         }
         Text("从相册选择一张试卷，框出其中的错题。只将选中区域保存为家长草稿；相册原图不修改。尚未自动识别错题，不会调用AI。")
-        OutlinedButton(enabled=!busy&&crops.isEmpty(),onClick={gallery.launch("image/*")},modifier=Modifier.fillMaxWidth().testTag("page_gallery")){
+        OutlinedButton(enabled=!busy&&crops.isEmpty(),onClick={try{gallery.launch("image/*")}catch(_:Exception){message="无法打开相册"}},modifier=Modifier.fillMaxWidth().testTag("page_gallery")){
             Text(if(page==null)"选择整页照片" else "更换照片")
         }
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -72,19 +79,45 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
         if(source!=null) {
             Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text("已选 ${crops.size}/12 道",modifier=Modifier.weight(1f))
-                TextButton(enabled=!busy&&crops.isEmpty(),onClick={rotation=(rotation+90)%360}){Text("旋转90°")}
+                TextButton(enabled=!busy&&crops.isEmpty(),onClick={rotation=(rotation+90)%360;suggestions=emptyList()}){Text("旋转90°")}
             }
             if(crops.isEmpty()) Text("请先调整方向，再框选第一道题。")
-            Button(enabled=!busy&&crops.size<12,onClick={editing=-1},modifier=Modifier.fillMaxWidth().testTag("page_add_region")){
+            TextButton(enabled=!busy&&crops.size<12,onClick={
+                busy=true;message=""
+                scope.launch {
+                    try {
+                        suggestions=store.suggestRedRegions(source,rotation)
+                        message=if(suggestions.isEmpty())"未找到可靠的红笔区域，请手动框选" else ""
+                    }catch(e:CancellationException){throw e}
+                    catch(_:OutOfMemoryError){message="辅助定位内存不足，请手动框选"}
+                    catch(_:Exception){message="辅助定位失败，请手动框选"}
+                    finally{busy=false}
+                }
+            },modifier=Modifier.testTag("page_suggest_red")){Text("辅助定位红笔标记（离线）")}
+            Button(enabled=!busy&&crops.size<12,onClick={suggestedEdit=null;editing=-1},modifier=Modifier.fillMaxWidth().testTag("page_add_region")){
                 Text(if(crops.isEmpty())"框选第一道错题" else "继续框选")
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                if(suggestions.isNotEmpty()) {
+                    item { Text("红笔候选（${suggestions.size}处）：包括对勾、订正和分数，不代表错题。请逐一检查。") }
+                    itemsIndexed(suggestions,key={i,c->"hint:$i:$c"}){i,c->
+                        SectionCard {
+                            Text("候选区域 ${i+1}")
+                            RegionThumbnail(store,source,c)
+                            Row {
+                                TextButton(enabled=!busy&&crops.size<12,onClick={suggestedEdit=c;editing=-1},
+                                    modifier=Modifier.testTag("page_suggestion_$i")){Text("核对并调整")}
+                                TextButton(enabled=!busy,onClick={suggestions=suggestions.filterIndexed{j,_->j!=i}}){Text("忽略")}
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(crops,key={i,c->"$i:$c"}) { i,c ->
                     SectionCard {
                         Text("区域 ${i+1}")
                         RegionThumbnail(store,source,c)
                         Row {
-                            TextButton(enabled=!busy,onClick={editing=i}){Text("调整")}
+                            TextButton(enabled=!busy,onClick={suggestedEdit=null;editing=i}){Text("调整")}
                             TextButton(enabled=!busy,onClick={crops=crops.filterIndexed{j,_->j!=i}}){Text("移除")}
                         }
                     }
@@ -110,16 +143,17 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
     val index=editing
     val source=page
     if(index!=null&&source!=null) {
-        RectangleCropDialog(store,source,if(index<0)UploadCrop(rotation=rotation) else crops[index],
-            onDismiss={editing=null},onApply={c->
+        RectangleCropDialog(store,source,if(index<0)suggestedEdit?:UploadCrop(rotation=rotation) else crops[index],
+            onDismiss={editing=null;suggestedEdit=null},onApply={c->
                 val others=crops.filterIndexed{i,_->i!=index}
                 if(c.left+c.top+c.right+c.bottom<.03f)message="请选择单题区域，不能保存整个页面"
                 else if(c in others)message="已选过相同区域"
                 else {
                     crops=if(index<0)crops+c else crops.mapIndexed{i,old->if(i==index)c else old}
+                    suggestedEdit?.let{used->suggestions=suggestions.filterNot{it==used}}
                     message=""
                 }
-                editing=null
+                editing=null;suggestedEdit=null
             },previous=crops.filterIndexed{i,_->i!=index})
     }
     if(leave)AlertDialog(onDismissRequest={leave=false},title={Text("放弃未保存的框选？")},

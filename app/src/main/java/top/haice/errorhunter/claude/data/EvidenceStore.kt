@@ -143,6 +143,31 @@ class EvidenceStore(private val context: Context) {
         }
     }
 
+    /** Optional on-device red-ink hints; no OCR, network, or classification of wrong answers. */
+    suspend fun suggestRedRegions(page:String,rotation:Int):List<UploadCrop> = uploadMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val file=verifiedFile(page)?:error("原图不可用")
+            var bitmap=ImageFiles.decodeUpright(file,1200)
+            try {
+                if(rotation!=0) {
+                    require(rotation in setOf(90,180,270))
+                    val old=bitmap
+                    bitmap=Bitmap.createBitmap(old,0,0,old.width,old.height,
+                        Matrix().apply{setRotate(rotation.toFloat())},true)
+                    if(old!==bitmap)old.recycle()
+                }
+                val rows=IntArray(bitmap.height)
+                val pixels=IntArray(bitmap.width)
+                for(y in rows.indices) {
+                    if(y%32==0)currentCoroutineContext().ensureActive()
+                    bitmap.getPixels(pixels,0,bitmap.width,0,y,bitmap.width,1)
+                    rows[y]=pixels.count(PageRegionSuggestions::isRed)
+                }
+                PageRegionSuggestions.fromRedRows(rows,bitmap.width,rotation)
+            }finally{bitmap.recycle()}
+        }
+    }
+
     /** Explicitly selected derivative, never a replacement for the gallery original.
      * It remains parent-only evidence and is not a verified clean student image.
      */
