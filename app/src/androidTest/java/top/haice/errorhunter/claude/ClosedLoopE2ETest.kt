@@ -109,7 +109,7 @@ class ClosedLoopE2ETest {
         // 2 无图手工录题（还没选知识点，不能确认）
         compose.openEntryFromHome()
         compose.typeStemAndAnswers()
-        compose.onNodeWithTag("entry_confirm").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("entry_confirm").assertIsNotEnabled()
         compose.onNodeWithTag("entry_blockers").assertTextContains("知识点", substring = true)
         assertEquals(1, count("SELECT COUNT(*) FROM question WHERE status = 'DRAFT'"))
 
@@ -146,7 +146,7 @@ class ClosedLoopE2ETest {
         compose.waitEnabled("entry_confirm")
 
         // 6 确认入库 → 自动进入错题本
-        compose.onNodeWithTag("entry_confirm").performScrollTo().performClick()
+        compose.onNodeWithTag("entry_confirm").performClick()
         compose.waitForTag("errorbook_row")
         compose.onAllNodesWithTag("errorbook_row").assertCountEquals(1)
 

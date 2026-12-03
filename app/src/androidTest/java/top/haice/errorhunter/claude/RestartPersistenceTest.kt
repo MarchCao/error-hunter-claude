@@ -71,7 +71,7 @@ class RestartPersistenceTest {
         compose.pickKnowledgePoint(tree, LEAF_ID)
         compose.waitSaved()
         compose.waitEnabled("entry_confirm")
-        compose.onNodeWithTag("entry_confirm").performScrollTo().performClick()
+        compose.onNodeWithTag("entry_confirm").performClick()
         compose.waitForTag("errorbook_row")
 
         assertEquals(1, count("SELECT COUNT(*) FROM question WHERE status = 'CONFIRMED'"))

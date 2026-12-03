@@ -55,7 +55,7 @@ fun StudentReviewScreen(container:AppContainer,child:ChildEntity,onParent:()->Un
     }
     suspend fun finishCurrent(current:StudentPractice,result:ReviewResult) {
         val outcome=repo.finish(child.id,current.id,result)
-        message=if(outcome.stateChanged) "已记录，下次复习：${outcome.newState.nextReviewDate ?: \"本题已掌握\"}"
+        message=if(outcome.stateChanged) "已记录，下次复习：${outcome.newState.nextReviewDate ?: "本题已掌握"}"
             else "已记录本次练习，不推进正式复测"+if(outcome.suggestRestartCycle)"；请家长判断是否重启周期" else ""
         if(result==ReviewResult.DONT_KNOW) message="已记录不会做，请家长讲解。"+message
         reviewedNode=repo.completedTextbookNode(child.id,current.id)

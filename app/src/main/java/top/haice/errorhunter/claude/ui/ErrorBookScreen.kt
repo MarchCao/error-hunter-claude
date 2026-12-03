@@ -41,6 +41,7 @@ fun ErrorBookScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("数学错题本 · 五年级${if (child.term == 1) "上册" else "下册"}", style = MaterialTheme.typography.titleLarge)
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("errorbook_add_next")) { Text("继续录入错题") }
         Button(onClick = onStudentPdf, enabled = !rows.isNullOrEmpty(),
             modifier = Modifier.fillMaxWidth().testTag("errorbook_student_pdf")) { Text("生成学生练习卷") }
         Button(onClick = onBatches, modifier = Modifier.fillMaxWidth().testTag("errorbook_batches")) { Text("双版打印与纸面批改") }

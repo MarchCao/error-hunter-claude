@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -52,6 +53,7 @@ import top.haice.errorhunter.claude.domain.ErrorType
 import top.haice.errorhunter.claude.domain.Labels
 import top.haice.errorhunter.claude.domain.QuestionStatus
 import top.haice.errorhunter.claude.domain.QuestionGates
+import top.haice.errorhunter.claude.domain.StemNormalizer
 
 @Composable
 fun EntryScreen(
@@ -157,12 +159,10 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
     val nodeText = nodeId?.let { id -> tree.path(id).joinToString(" › ") { it.name }.ifEmpty { null } }
     val canConfirm = ui.status == QuestionStatus.NEED_CONFIRM && ui.saveState == SaveState.Saved && !locked
 
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().imePadding()) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(16.dp),
+        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,7 +171,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         }
         if (ui.leaving) Text("正在处理草稿，请稍候…", modifier = Modifier.testTag("entry_leaving"))
         Text(
-            "支持拍照、相册与手工录入；原始作答与学生干净图分开保存。只有家长核对脱敏副本并主动发送时才调用AI。",
+            "拍照或选图 → AI分析 → 核对题面和答案 → 入库。也可直接手工录入。",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -200,25 +200,49 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
                 }, modifier = Modifier.fillMaxWidth().testTag("entry_analyze")) { Text("千问 AI 分析") }
             }
             ui.analysis?.let { envelope ->
-                Text("上次AI建议（供家长核对，手工修订后以当前表单为准）")
-                Text("${envelope.model} · ${envelope.promptVersion} · ${envelope.requestId.take(8)}")
-                ui.analysisElapsedMs?.let { elapsed ->
-                    val provider = ui.analysisProviderMs?.let { " · 千问 " + String.format(java.util.Locale.ROOT, "%.1f", it / 1000.0) + " 秒" } ?: ""
-                    Text("请求总耗时 " + String.format(java.util.Locale.ROOT, "%.1f", elapsed / 1000.0) + " 秒" + provider)
+                val ai = envelope.analysis
+                val disagreements = buildList {
+                    if (stem.isNotBlank() && !StemNormalizer.equivalentForAnalysis(stem,ai.stemText)) add("题干")
+                    if (!ai.correctAnswer.isNullOrBlank() && answer.trim()!=ai.correctAnswer.trim()) add("正确答案")
+                    if (!ai.originalAnswer.isNullOrBlank() && childAnswer.trim()!=ai.originalAnswer.trim()) add("孩子答案")
+                    if (ai.primaryNodeId!=null && nodeId!=ai.primaryNodeId) add("知识点")
+                    if (!ai.observedError.isNullOrBlank() && note.trim()!=ai.observedError.trim()) add("错点描述")
                 }
-                if (envelope.analysis.lowConfidence) Text("识别置信度较低或未知，请特别核对", color = MaterialTheme.colorScheme.error)
-                envelope.analysis.warnings.forEach { Text("注意：$it") }
-                LabeledValue("题干（AI建议）", envelope.analysis.stemText)
-                LabeledValue("正确答案（AI建议）", envelope.analysis.correctAnswer)
-                LabeledValue("孩子答案（AI建议）", envelope.analysis.originalAnswer)
-                LabeledValue("知识点编号（AI建议）", envelope.analysis.primaryNodeId)
-                LabeledValue("错误描述（AI建议）", envelope.analysis.observedError)
-                envelope.analysis.solutionSteps.forEachIndexed { i, step -> Text("${i+1}. $step") }
-                LabeledValue("可能原因（AI推测）", envelope.analysis.possibleCause)
-                LabeledValue("下次怎么做（AI建议）", envelope.analysis.correctAction)
+                var details by remember(envelope.requestId) { mutableStateOf(false) }
+                Text("AI建议已返回，请核对下方当前入库内容。")
+                if (disagreements.isNotEmpty()) Text("当前表单与AI建议不同："+disagreements.joinToString("、")+"。以家长核对后的表单为准。",
+                    color=MaterialTheme.colorScheme.error,modifier=Modifier.testTag("entry_ai_conflict"))
+                if (ai.lowConfidence) Text("识别置信度较低或未知，请特别核对", color = MaterialTheme.colorScheme.error)
+                ai.warnings.forEach { Text("注意：$it") }
+                TextButton(onClick={details=!details},modifier=Modifier.testTag("entry_ai_details")) {
+                    Text(if(details)"收起AI建议与解析" else "查看AI建议与解析")
+                }
+                if(!details && disagreements.isNotEmpty()) {
+                    if ("题干" in disagreements) LabeledValue("题干（AI建议）",ai.stemText)
+                    if ("正确答案" in disagreements) LabeledValue("正确答案（AI建议）",ai.correctAnswer)
+                    if ("孩子答案" in disagreements) LabeledValue("孩子答案（AI建议）",ai.originalAnswer)
+                    if ("知识点" in disagreements) LabeledValue("知识点（AI建议）",ai.primaryNodeId?.let{tree.path(it).joinToString(" › "){n->n.name}})
+                    if ("错点描述" in disagreements) LabeledValue("错误描述（AI建议）",ai.observedError)
+                }
+                if(details) {
+                    Text("${envelope.model} · ${envelope.promptVersion} · ${envelope.requestId.take(8)}")
+                    ui.analysisElapsedMs?.let { elapsed ->
+                        val provider = ui.analysisProviderMs?.let { " · 千问 " + String.format(java.util.Locale.ROOT, "%.1f", it / 1000.0) + " 秒" } ?: ""
+                        Text("请求总耗时 " + String.format(java.util.Locale.ROOT, "%.1f", elapsed / 1000.0) + " 秒" + provider)
+                    }
+                    LabeledValue("题干（AI建议）",ai.stemText)
+                    LabeledValue("正确答案（AI建议）",ai.correctAnswer)
+                    LabeledValue("孩子答案（AI建议）",ai.originalAnswer)
+                    LabeledValue("知识点编号（AI建议）",ai.primaryNodeId)
+                    LabeledValue("错误描述（AI建议）",ai.observedError)
+                    ai.solutionSteps.forEachIndexed { i, step -> Text("${i+1}. $step") }
+                    LabeledValue("可能原因（AI推测）",ai.possibleCause)
+                    LabeledValue("下次怎么做（AI建议）",ai.correctAction)
+                }
             }
         }
 
+        Text("核对入库内容",style=MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             enabled = !locked, value = stem, onValueChange = { stem = it; push() },
             label = { Text("题目文字") }, minLines = 2,
@@ -301,17 +325,20 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             )
         }
         ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("entry_message")) }
-        // Save failures are surfaced in the return dialog, not hidden at the bottom of the form.
-
-        Button(
-            onClick = { vm.confirm() }, enabled = canConfirm,
-            modifier = Modifier.fillMaxWidth().testTag("entry_confirm"),
-        ) { Text("核对无误，确认入库") }
         if (ui.draftId != null) {
-            OutlinedButton(onClick = { discardOpen = true }, enabled = !locked, modifier = Modifier.fillMaxWidth().testTag("entry_discard")) {
+            TextButton(onClick = { discardOpen = true }, enabled = !locked, modifier = Modifier.fillMaxWidth().testTag("entry_discard")) {
                 Text("放弃这份草稿")
             }
         }
+    }
+    // Always reachable, even with a long AI explanation or keyboard open.
+    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
+        if (!canConfirm && ui.blockers.isNotEmpty()) {
+            Text("还差：${ui.blockers.first()}",style=MaterialTheme.typography.bodySmall)
+        }
+        Button(onClick = { focus.clearFocus(); vm.confirm() }, enabled = canConfirm,
+            modifier = Modifier.fillMaxWidth().testTag("entry_confirm")) { Text("核对无误，确认入库") }
+    }
     }
 
     sendPaths?.let { paths ->

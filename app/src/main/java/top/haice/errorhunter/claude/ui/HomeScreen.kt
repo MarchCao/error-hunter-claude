@@ -47,8 +47,8 @@ fun HomeScreen(
         Text("数学 · 五年级${if (child.term == 1) "上册" else "下册"} · 苏教版知识体系", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("home_subject"))
 
         SectionCard(title = "录入错题") {
-            Text("拍照或相册保存原始作答，手工输入题目和答案，也可导入独立干净题图。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("home_add")) { Text("录入一道错题") }
+            Text("拍照识别，核对后入库。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("home_add")) { Text("拍照／选图录错题") }
         }
 
         SectionCard(title = "未完成的草稿（${drafts.size}）") {
@@ -80,16 +80,10 @@ fun HomeScreen(
         }
 
         SectionCard(title = "孩子练习") {
-            Text("每天最多3道到期复测，也可以当天订正或自由练习。")
+            Text("每天最多3道到期复测。")
             Button(onClick = onStudent, modifier = Modifier.fillMaxWidth().testTag("home_student")) { Text("进入学生模式") }
         }
 
         OutlinedButton(onClick = onTextbooks, modifier = Modifier.fillMaxWidth().testTag("home_textbooks")) { Text("我的教材") }
-        Text(
-            "本版本提供手工录题、干净题图、草稿找回、错题本及学生练习卷。拍照和相册已接入，AI分析需先配置代理，学生模式独立复习，家长可以登记纸面练习结果。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("home_scope_note"),
-        )
     }
 }
