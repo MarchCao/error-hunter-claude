@@ -1,4 +1,4 @@
-name: Publish verified AI entry improvement test APK (one-time)
+name: Publish verified C2 1cb0282 test APK (one-time)
 on:
   push:
     branches: [website/practice]
@@ -10,7 +10,7 @@ jobs:
   publish:
     if: github.run_attempt == 1 && github.repository == 'MarchCao/error-hunter-claude'
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,7 +21,7 @@ jobs:
         with:
           name: apk-and-reports
           repository: MarchCao/error-hunter-claude
-          run-id: '46826693869'
+          run-id: '47071162991'
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/verified-build
       - name: Verify and publish atomically
@@ -36,6 +36,19 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add website/practice/public/index.html website/practice/public/_headers website/practice/public/test-download/ website/practice/check_site.py
-          git commit -m "Publish verified AI entry improvement test APK on Practice"
+          git commit -m "Publish verified C2 1cb0282 test APK on Practice"
           git push origin HEAD:refs/heads/website/practice
           git rev-parse HEAD
+
+      - name: Verify public website and exact download when deployed
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://practice.haicechina.com
+          for attempt in $(seq 1 12); do
+            if curl -fsSL --max-time 15 "$url/?v=1cb02821" -o "$RUNNER_TEMP/public-index.html" && grep -q 'error-hunter-claude-v0.2.0-c1-1cb02821-debug.apk' "$RUNNER_TEMP/public-index.html" && curl -fsSL --max-time 60 "$url/test-download/error-hunter-claude-v0.2.0-c1-1cb02821-debug.apk" -o "$RUNNER_TEMP/public.apk" && echo '282b5db4c751801de0ee6fe53d798bff0890fee3936fc4ede52c588f6765e973  '\"$RUNNER_TEMP/public.apk\" | sha256sum -c -; then
+              echo 'PASS: live homepage and exact APK verified'; exit 0
+            fi
+            sleep 10
+          done
+          echo 'Public website not verified yet; repository publish completed above.'; exit 1
