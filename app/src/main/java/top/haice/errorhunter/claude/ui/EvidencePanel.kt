@@ -49,6 +49,7 @@ fun EvidencePanel(store: EvidenceStore, paths: List<String>, disabled: Boolean,
         scope.launch {
             try { add(store.importFrom(uri)) }
             catch (e: CancellationException) { throw e }
+            catch (_: OutOfMemoryError) { message = "图片过大或内存不足，请换图或重试" }
             catch (e: Exception) { message = e.message ?: "原图导入失败" }
             finally { onBusy(false) }
         }
@@ -66,6 +67,7 @@ fun EvidencePanel(store: EvidenceStore, paths: List<String>, disabled: Boolean,
                 scope.launch {
                     try { add(store.importCamera(name)) }
                     catch (e: CancellationException) { throw e }
+                    catch (_: OutOfMemoryError) { message = "图片过大或内存不足，请换图或重试" }
                     catch (e: Exception) { message = e.message ?: "拍照文件读取失败" }
                     finally { onBusy(false) }
                 }
@@ -109,6 +111,7 @@ fun EvidencePreview(store: EvidenceStore, path: String) {
     LaunchedEffect(store, path) {
         try { bitmap = store.preview(path) }
         catch (e: CancellationException) { throw e }
+        catch (_: OutOfMemoryError) { bitmap = null }
         catch (_: Exception) { bitmap = null }
         done = true
     }

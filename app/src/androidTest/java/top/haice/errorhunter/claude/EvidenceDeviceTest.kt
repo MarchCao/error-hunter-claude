@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,4 +87,54 @@ class EvidenceDeviceTest {
         store.discardCamera(name)
         assertTrue(runCatching { store.cameraUri("../outside.jpg") }.isFailure)
     }
+    @Test
+    fun largeImageCropCancellationAndConcurrentRequestsPreserveFinalBytes() = runBlocking {
+        val raw = File.createTempFile("synthetic-large-evidence", ".jpg", context.cacheDir)
+        val store = EvidenceStore(context)
+        var original: String? = null
+        try {
+            // Patterned image rather than a solid color: an incorrect crop must change the bytes.
+            val bitmap = Bitmap.createBitmap(4000, 3000, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = android.graphics.Canvas(bitmap)
+                val paint = android.graphics.Paint()
+                canvas.drawColor(Color.WHITE)
+                for (i in 0 until 20) {
+                    paint.color = Color.rgb(i * 11, 255 - i * 10, i * 7)
+                    canvas.drawRect(i * 200f, i * 100f, (i + 1) * 200f, 3000f, paint)
+                }
+                raw.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            } finally { bitmap.recycle() }
+            val p = store.importFrom(Uri.fromFile(raw))
+            original = p
+            val before = store.verifiedFile(p)!!.readBytes()
+            val finalCrop = UploadCrop(left = .21f, top = .15f, right = .1f, rotation = 90)
+            val expected = store.uploadCopy(p, finalCrop)
+            // Simulate discarded preparation jobs when a crop changes repeatedly.
+            kotlinx.coroutines.coroutineScope {
+                repeat(20) { i ->
+                    val previous = async(kotlinx.coroutines.Dispatchers.Default) {
+                        store.uploadCopy(p, UploadCrop(left = i * .02f, rotation = 90))
+                    }
+                    kotlinx.coroutines.yield()
+                    previous.cancel()
+                    previous.join()
+                }
+                val first = async(kotlinx.coroutines.Dispatchers.Default) {
+                    store.uploadCopy(p, UploadCrop(right = .3f))
+                }
+                val last = async(kotlinx.coroutines.Dispatchers.Default) {
+                    store.uploadCopy(p, finalCrop)
+                }
+                assertFalse(first.await().contentEquals(expected))
+                assertArrayEquals(expected, last.await())
+            }
+            assertTrue(expected.size <= 3 * 1024 * 1024)
+            assertArrayEquals(before, store.verifiedFile(p)!!.readBytes())
+        } finally {
+            original?.let { store.verifiedFile(it)?.delete() }
+            raw.delete()
+        }
+    }
+
 }

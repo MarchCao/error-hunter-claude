@@ -112,6 +112,7 @@ if [ "${EH_API24_ONLY:-0}" = 1 ]; then
   run_suite api24-pin "$PKGDOT.C3DeviceTest#pinChangeAndDisableRequireOriginalAndNeverStorePlainText" || die "API24 PIN失败"
   run_suite api24-textbook "$PKGDOT.TextbookDeviceTest" || die "API24教材失败"
   run_suite api24-upload-review "$PKGDOT.UploadReviewDeviceTest" || die "API24上传确认失败"
+  run_suite api24-large-crop "$PKGDOT.EvidenceDeviceTest#largeImageCropCancellationAndConcurrentRequestsPreserveFinalBytes" || die "API24大图裁剪失败"
   run_suite api24-backup "$PKGDOT.BackupDeviceTest" || die "API24加密备份失败"
   run_suite api24-export "$PKGDOT.BackupReinstallDeviceTest#phaseA_export" || die "API24跨安装导出失败"
   TEMP_ARCHIVE="$(mktemp)"
