@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from .budget import Budget, LimitError
 from . import catalog
 from .answer_adapter import adapt_analysis
+from .arithmetic_guard import crosscheck_arithmetic
 from .config import Config
 from .contract import ContractError, load_json, validate_request, validate_response
 
@@ -153,7 +154,7 @@ def create_app(cfg=None, upstream=None):
                 envelope["catalog"] = catalog.validate_catalog_result(result, allowed)
                 validated = envelope
             else:
-                validated = validate_response(envelope, rid, allowed)
+                validated = crosscheck_arithmetic(validate_response(envelope, rid, allowed))
             status = "success"
             reply = JSONResponse(validated)
         except (TimeoutError, httpx.TimeoutException):

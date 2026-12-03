@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from . import catalog
 from .answer_adapter import adapt_analysis
+from .arithmetic_guard import crosscheck_arithmetic
 from .contract import ContractError,load_json,validate_request,validate_response
 from .cloud_budget import LimitError
 PROMPT_VERSION="analyze-v3.1"
@@ -104,7 +105,7 @@ async def process(raw,is_catalog,cfg,budget,upstream):
             envelope["catalog"]=catalog.validate_catalog_result(result,allowed)
             validated=envelope
         else:
-            validated=validate_response(envelope,rid,allowed)
+            validated=crosscheck_arithmetic(validate_response(envelope,rid,allowed))
         status,reply="success",(200,validated)
     except TimeoutError:
         reply=error(rid,504,"upstream_timeout","分析超时，可能已产生费用；请手工录入")
