@@ -137,4 +137,61 @@ class EvidenceDeviceTest {
         }
     }
 
+    @Test
+    fun pageRegionBatchCreatesIndependentDraftsOnlyAndRollsBackOnFailure()=runBlocking {
+        val name="page-regions-${UUID.randomUUID()}.db"
+        val file=File.createTempFile("synthetic-page-", ".png",context.cacheDir)
+        val bitmap=Bitmap.createBitmap(600,1000,Bitmap.Config.ARGB_8888)
+        try {
+            val canvas=android.graphics.Canvas(bitmap)
+            val paint=android.graphics.Paint()
+            canvas.drawColor(Color.WHITE)
+            paint.color=Color.BLACK;canvas.drawRect(25f,150f,400f,175f,paint)
+            canvas.drawRect(25f,650f,300f,690f,paint)
+            paint.color=Color.RED;canvas.drawRect(460f,170f,480f,194f,paint)
+            canvas.drawRect(460f,690f,500f,710f,paint)
+            file.outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}
+        }finally{bitmap.recycle()}
+        val store=EvidenceStore(context)
+        val db=AppDatabase.open(context,name)
+        val cleanup=mutableSetOf<String>()
+        try {
+            val page=store.importFrom(Uri.fromFile(file))
+            cleanup.add(page)
+            val original=store.verifiedFile(page)!!.readBytes()
+            val regions=listOf(UploadCrop(top=.10f,bottom=.72f),UploadCrop(top=.60f,bottom=.20f))
+            regions.forEach{cleanup.add(store.importSelectedRegion(page,it))}
+            val hints=store.suggestRedRegions(page,0)
+            assertEquals(2,hints.size)
+            assertArrayEquals(original,store.verifiedFile(page)!!.readBytes())
+            val repo=ErrorRepository(db,SystemFamilyClock(),originals=store)
+            repo.seedKnowledge(KnowledgeAssets.loadMathGrade5(context))
+            val child=repo.createChildIfAbsent("合成试卷",1)
+            var writes=0
+            val failing=ErrorRepository(db,SystemFamilyClock(),originals=store,faults=FaultInjector{point->
+                if(point==FaultPoint.DURING_DRAFT_SAVE && ++writes==2)error("synthetic second draft failure")
+            })
+            assertTrue(runCatching{failing.createRegionDrafts(child.id,page,regions)}.isFailure)
+            assertEquals(0,db.errorDao().questionCount(child.id))
+            val batch=repo.createRegionDrafts(child.id,page,regions)
+            assertEquals(2,batch.questionIds.size)
+            assertEquals(0,batch.duplicates)
+            val actual=batch.questionIds.map{repo.loadDraft(it)!!}
+            assertTrue(actual.all{it.status.name=="DRAFT"&&it.input.stemText.isEmpty()})
+            assertTrue(actual.all{it.input.cleanImagePath==null&&it.input.originalImagePaths.size==1})
+            assertEquals(2,actual.flatMap{it.input.originalImagePaths}.distinct().size)
+            assertTrue(actual.none{page in it.input.originalImagePaths})
+            assertTrue(db.errorDao().confirmed(child.id).isEmpty())
+            val again=repo.createRegionDrafts(child.id,page,regions)
+            assertTrue(again.questionIds.isEmpty());assertEquals(2,again.duplicates)
+            assertEquals(2,db.errorDao().questionCount(child.id))
+            assertArrayEquals(original,store.verifiedFile(page)!!.readBytes())
+            assertArrayEquals(original,file.readBytes())
+        }finally {
+            db.close();context.deleteDatabase(name)
+            cleanup.forEach{store.verifiedFile(it)?.delete()}
+            file.delete()
+        }
+    }
+
 }
