@@ -1,6 +1,20 @@
 package top.haice.errorhunter.claude.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,27 +58,29 @@ fun HomeScreen(
     val activity by remember(container,child.id,today){container.practice.observeRecentActivity(child.id,today)}.collectAsState(initial=null)
 
     Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("你好，${child.nickname}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("home_greeting"))
 
-        Text("数学 · 五年级${if (child.term == 1) "上册" else "下册"} · 苏教版知识体系", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("home_subject"))
+        Text("数学 · 五年级${if (child.term == 1) "上册" else "下册"} · 苏教版知识体系", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("home_subject"))
 
         // Keep the persisted count visible on compact screens without scrolling.
         Text("已入库 $confirmedCount 道", style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("home_confirmed_count"))
 
-        SectionCard(title = "录入错题") {
-            Text("拍照识别，核对后入库。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if(onQuickCapture!=null) {
-                Button(onClick={onQuickCapture(true)},modifier=Modifier.fillMaxWidth().testTag("home_camera")){Text("拍照录错题")}
-                OutlinedButton(onClick={onQuickCapture(false)},modifier=Modifier.fillMaxWidth().testTag("home_gallery")){Text("从相册录错题")}
-            }
-            if(onPageIntake!=null) OutlinedButton(onClick=onPageIntake,modifier=Modifier.fillMaxWidth().testTag("home_page_intake")){
-                Text("整页试卷 · 批量选题")
-            }
-            androidx.compose.material3.TextButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("home_add")) { Text("手工录入／编辑") }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(onQuickCapture!=null) HomeTile("拍照录错题","home_camera",{onQuickCapture(true)},Modifier.weight(1f),true,"camera")
+            if(onPageIntake!=null) HomeTile("整页试卷 · 批量选题","home_page_intake",onPageIntake,Modifier.weight(1f),true,"page")
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            if(onQuickCapture!=null) HomeTile("从相册录错题","home_gallery",{onQuickCapture(false)},Modifier.weight(1f),false,"gallery")
+            HomeTile("手工录入／编辑","home_add",onAdd,Modifier.weight(1f),false,"edit")
+            HomeTile("我的教材","home_textbooks",onTextbooks,Modifier.weight(1f),false,"book")
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            HomeTile("打开错题本","home_open_errorbook",onOpenErrorBook,Modifier.weight(1f),false,"book")
+            HomeTile("进入学生模式","home_student",onStudent,Modifier.weight(1f),false,"check")
         }
 
         SectionCard(title = "未完成的草稿（${drafts.size}）") {
@@ -85,12 +101,6 @@ fun HomeScreen(
                         )
                     }
                 }
-            }
-        }
-
-        SectionCard(title = "错题本") {
-            OutlinedButton(onClick = onOpenErrorBook, modifier = Modifier.fillMaxWidth().testTag("home_open_errorbook")) {
-                Text("打开错题本")
             }
         }
 
@@ -118,11 +128,33 @@ fun HomeScreen(
             }
         }
 
-        SectionCard(title = "孩子练习") {
-            Text("每天最多3道到期复测。")
-            Button(onClick = onStudent, modifier = Modifier.fillMaxWidth().testTag("home_student")) { Text("进入学生模式") }
-        }
-
-        OutlinedButton(onClick = onTextbooks, modifier = Modifier.fillMaxWidth().testTag("home_textbooks")) { Text("我的教材") }
     }
+}
+
+@Composable
+private fun HomeTile(label:String,tag:String,onClick:()->Unit,modifier:Modifier,primary:Boolean,kind:String) {
+    val body:@Composable ()->Unit = {
+        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            if(kind=="camera"||kind=="gallery"){
+                val color=androidx.compose.material3.LocalContentColor.current
+                Canvas(Modifier.size(24.dp)){
+                    val stroke=Stroke(width=2.dp.toPx())
+                    if(kind=="camera"){
+                        drawRoundRect(color,Offset(size.width*.08f,size.height*.25f),Size(size.width*.84f,size.height*.62f),CornerRadius(3.dp.toPx()),style=stroke)
+                        drawCircle(color,size.width*.17f,Offset(size.width*.5f,size.height*.56f),style=stroke)
+                        drawLine(color,Offset(size.width*.32f,size.height*.25f),Offset(size.width*.4f,size.height*.12f),strokeWidth=2.dp.toPx())
+                        drawLine(color,Offset(size.width*.4f,size.height*.12f),Offset(size.width*.65f,size.height*.12f),strokeWidth=2.dp.toPx())
+                    }else{
+                        drawRoundRect(color,Offset(size.width*.08f,size.height*.08f),Size(size.width*.84f,size.height*.84f),CornerRadius(2.dp.toPx()),style=stroke)
+                        drawCircle(color,size.width*.09f,Offset(size.width*.68f,size.height*.32f))
+                        drawLine(color,Offset(size.width*.15f,size.height*.78f),Offset(size.width*.4f,size.height*.46f),strokeWidth=2.dp.toPx())
+                        drawLine(color,Offset(size.width*.4f,size.height*.46f),Offset(size.width*.8f,size.height*.78f),strokeWidth=2.dp.toPx())
+                    }
+                }
+            } else Icon(when(kind){"edit"->Icons.Filled.Edit;"check"->Icons.Filled.Check;else->Icons.Filled.List},contentDescription=null,modifier=Modifier.size(24.dp))
+            Text(label,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+    if(primary) Button(onClick=onClick,modifier=modifier.testTag(tag),contentPadding=androidx.compose.foundation.layout.PaddingValues(8.dp)){body()}
+    else OutlinedButton(onClick=onClick,modifier=modifier.testTag(tag),contentPadding=androidx.compose.foundation.layout.PaddingValues(5.dp)){body()}
 }
