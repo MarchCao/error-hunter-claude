@@ -336,6 +336,44 @@ class ErrorRepository(
         }
     }
 
+    /** Explicitly selected, already-previewed candidates from one validated page.
+     * Reuse existing draft revision and analysis validation, but never send a
+     * network request or confirm a question. Local record IDs are distinct from
+     * the original page receipt. Exact duplicate evidence is skipped.
+     */
+    internal suspend fun createPageCandidateDrafts(childId:String,prepared:PreparedPageIntake,selected:Set<Int>):RegionDraftBatch {
+        require(selected.isNotEmpty()&&selected.size<=6)
+        val candidates=prepared.candidates.filter{it.index in selected}
+        require(candidates.size==selected.size){"候选题不存在"}
+        require(currentChild()?.id==childId){"孩子档案已变化"}
+        val storage=checkNotNull(originals)
+        val paths=candidates.associate{it.index to storage.importReviewedJpeg(prepared.previewCopy(it.index))}
+        return db.withTransaction {
+            require(dao.firstChild()?.id==childId){"孩子档案已变化"}
+            val seen=dao.originalImagePathLists().flatMap{evidencePaths(it)}.toMutableSet()
+            val ids=ArrayList<String>()
+            var duplicates=0
+            for(candidate in candidates) {
+                val path=paths.getValue(candidate.index)
+                if(!seen.add(path)){duplicates++;continue}
+                // Revalidate active verified leaves at time of save, not only
+                // the earlier remote request whitelist.
+                val allowed=candidate.analysis.knowledgeCandidates.filter{
+                    dao.node(it)?.let{n->n.active&&n.verified&&n.isLeaf}==true
+                }.toSet()
+                require(allowed.size==candidate.analysis.knowledgeCandidates.toSet().size){"知识树已变化，请手动录入"}
+                val draft=saveDraft(childId,null,DraftInput(originalImagePaths=listOf(path))) as? DraftSaveResult.Saved
+                    ?:error("草稿保存失败")
+                val ticket=beginAnalysis(childId,draft.questionId,listOf(path),allowed)
+                val raw=prepared.snapshot.draftResponse(candidate.index,ticket.requestId)
+                val result=completeAnalysis(ticket,raw)
+                check(result.status in setOf(QuestionStatus.DRAFT,QuestionStatus.NEED_CONFIRM))
+                ids.add(result.questionId)
+            }
+            RegionDraftBatch(ids,duplicates)
+        }
+    }
+
     /** Only run on process initialization; no retry of possibly billed requests. */
     suspend fun recoverInterruptedAnalysis() = db.withTransaction {
         dao.interruptPendingAnalysis()

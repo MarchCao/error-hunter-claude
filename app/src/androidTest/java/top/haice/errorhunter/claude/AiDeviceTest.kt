@@ -350,4 +350,77 @@ class AiDeviceTest {
         }finally{server.shutdown()}
     }
 
+    @Test fun pageCandidatesKeepExactCropAndPageReceiptAndNeverAutoConfirm()=runBlocking {
+        val name="page-candidates-${UUID.randomUUID()}.db"
+        val db=AppDatabase.open(context,name)
+        val store=EvidenceStore(context)
+        val cleanup=mutableSetOf<String>()
+        val pageId=UUID.randomUUID().toString()
+        val bitmap=Bitmap.createBitmap(400,600,Bitmap.Config.ARGB_8888)
+        val bytes=try {
+            val canvas=android.graphics.Canvas(bitmap)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            val paint=android.graphics.Paint().apply{color=android.graphics.Color.RED}
+            canvas.drawRect(0f,0f,400f,300f,paint)
+            paint.color=android.graphics.Color.BLUE
+            canvas.drawRect(0f,300f,400f,600f,paint)
+            java.io.ByteArrayOutputStream().use{out->check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,out));out.toByteArray()}
+        }finally{bitmap.recycle()}
+        try {
+            val root=JSONObject(response(pageId))
+            val a=root.getJSONObject("analysis")
+            root.remove("analysis")
+            root.put("prompt_version","page-v1")
+            root.put("page",JSONObject().put("requires_parent_review",true).put("more_possible",false)
+                .put("rejected",org.json.JSONArray()).put("items",org.json.JSONArray()
+                .put(JSONObject().put("index",0).put("box",org.json.JSONArray(listOf(0,0,1000,400))).put("analysis",a))
+                .put(JSONObject().put("index",1).put("box",org.json.JSONArray(listOf(0,600,1000,1000))).put("analysis",a))))
+            val snapshot=top.haice.errorhunter.claude.domain.PageAnalysisValidator.parse(root.toString(),
+                top.haice.errorhunter.claude.domain.AnalysisContext(pageId,nodes),"qwen3-vl-plus",bytes)
+            val prepared=PreparedPageIntake.prepare(snapshot)
+            val left=prepared.previewCopy(0)
+            val right=prepared.previewCopy(1)
+            assertFalse(left.contentEquals(right))
+            assertTrue(snapshot.matches(bytes))
+            fun center(data:ByteArray):Int {
+                val b=android.graphics.BitmapFactory.decodeByteArray(data,0,data.size)
+                return try{assertEquals(400,b.width);assertEquals(240,b.height);b.getPixel(b.width/2,b.height/2)}finally{b.recycle()}
+            }
+            assertTrue(android.graphics.Color.red(center(left))>200)
+            assertTrue(android.graphics.Color.blue(center(right))>200)
+            val changed=prepared.previewCopy(1);changed[0]=0
+            assertArrayEquals(right,prepared.previewCopy(1))
+            val repo=ErrorRepository(db,SystemFamilyClock(),originals=store)
+            repo.seedKnowledge(KnowledgeAssets.loadMathGrade5(context))
+            val child=repo.createChildIfAbsent("整页测试",1)
+            assertTrue(runCatching{repo.createPageCandidateDrafts(child.id,prepared,setOf(2))}.isFailure)
+            assertEquals(0,db.errorDao().questionCount(child.id))
+            val first=repo.createPageCandidateDrafts(child.id,prepared,setOf(1))
+            val q=first.questionIds.single()
+            val draft=repo.loadDraft(q)!!
+            val path=draft.input.originalImagePaths.single();cleanup.add(path)
+            assertArrayEquals(right,store.verifiedFile(path)!!.readBytes())
+            assertEquals("9",draft.input.correctAnswer)
+            assertEquals("0.9",draft.input.childAnswer)
+            assertNull(draft.input.cleanImagePath)
+            assertFalse(draft.input.cleanImageVerified)
+            assertEquals(QuestionStatus.NEED_CONFIRM,draft.status)
+            assertEquals(0,db.errorDao().confirmedCountAll())
+            assertNull(db.errorDao().reviewState(q))
+            val record=db.errorDao().latestSuccessfulAnalysis(q)!!
+            val saved=JSONObject(record.responseJson!!)
+            assertNotEquals(pageId,record.requestId)
+            assertEquals(0.0,saved.getJSONObject("usage").getDouble("estimated_cost_cny"),0.0)
+            val receipt=saved.getJSONObject("page_receipt")
+            assertEquals(pageId,receipt.getString("request_id"))
+            assertEquals(snapshot.sha256,receipt.getString("image_sha256"))
+            assertEquals(1,receipt.getInt("index"))
+            assertEquals(0.0123,receipt.getJSONObject("usage").getDouble("estimated_cost_cny"),0.0000001)
+            val repeat=repo.createPageCandidateDrafts(child.id,prepared,setOf(1))
+            assertEquals(1,repeat.duplicates)
+            assertTrue(repeat.questionIds.isEmpty())
+            assertEquals(1,db.errorDao().questionCount(child.id))
+        }finally{db.close();context.deleteDatabase(name);cleanup.forEach{store.verifiedFile(it)?.delete()}}
+    }
+
 }

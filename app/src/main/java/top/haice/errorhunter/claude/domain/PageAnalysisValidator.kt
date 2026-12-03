@@ -22,11 +22,27 @@ data class PageRejection(val index:Int,val rule:String)
 class PageAnalysisSnapshot internal constructor(
     val requestId:String,val usage:Usage,val items:List<PageCandidate>,val rejected:List<PageRejection>,
     val morePossible:Boolean, reviewedJpeg:ByteArray,
+    private val itemEnvelopes:Map<Int,JsonObject>,
 ) {
     private val exactPage=reviewedJpeg.copyOf()
     val sha256:String=MessageDigest.getInstance("SHA-256").digest(exactPage).joinToString(""){"%02x".format(it)}
     fun reviewedPageCopy():ByteArray=exactPage.copyOf()
     fun matches(bytes:ByteArray):Boolean=exactPage.contentEquals(bytes)
+    /** Local record identity, NOT a new provider request. Preserve the original
+     * page receipt separately; incremental per-draft provider usage is zero.
+     */
+    internal fun draftResponse(index:Int,localId:String):String {
+        val candidate=items.single{it.index==index}
+        val original=itemEnvelopes.getValue(index)
+        val receipt=buildJsonObject {
+            put("request_id",requestId);put("image_sha256",sha256);put("index",index)
+            put("box",JsonArray(listOf(candidate.box.left,candidate.box.top,candidate.box.right,candidate.box.bottom).map{JsonPrimitive(it)}))
+            put("usage",original.getValue("usage"))
+        }
+        return JsonObject(original+mapOf("request_id" to JsonPrimitive(localId),
+            "usage" to buildJsonObject{put("input_tokens",0);put("output_tokens",0);put("estimated_cost_cny",0.0)},
+            "page_receipt" to receipt)).toString()
+    }
 }
 
 object PageAnalysisValidator {
@@ -64,6 +80,7 @@ object PageAnalysisValidator {
             PageRejection(integer(r["index"]),code)
         }.toMutableList()
         val accepted=mutableListOf<PageCandidate>()
+        val envelopes=mutableMapOf<Int,JsonObject>()
         for(element in incoming.sortedBy{integer(obj(it)["index"])}) {
             val i=obj(element);val index=integer(i["index"])
             try {
@@ -79,9 +96,10 @@ object PageAnalysisValidator {
                 val analysis=(v as AnalysisValidation.Valid).envelope.analysis
                 if(analysis.stemText.isBlank()||analysis.warnings.size>32){bad.add(PageRejection(index,"invalid_item"));continue}
                 accepted.add(PageCandidate(index,box,analysis))
+                envelopes[index]=JsonObject(single.filterKeys{it in setOf("schema_version","request_id","source","provider","model","prompt_version","usage","analysis")})
             }catch(_:IllegalArgumentException){bad.add(PageRejection(index,"invalid_item"))}
             catch(_:IllegalStateException){bad.add(PageRejection(index,"invalid_item"))}
         }
-        return PageAnalysisSnapshot(context.requestId,usage,accepted.toList(),bad.sortedBy{it.index},more||bad.isNotEmpty()||count==6,reviewedJpeg)
+        return PageAnalysisSnapshot(context.requestId,usage,accepted.toList(),bad.sortedBy{it.index},more||bad.isNotEmpty()||count==6,reviewedJpeg,envelopes.toMap())
     }
 }

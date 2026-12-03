@@ -183,6 +183,16 @@ class EvidenceStore(private val context: Context) {
         }
     }
 
+    /** Persist the exact candidate JPEG shown to the parent, not a second crop. */
+    internal suspend fun importReviewedJpeg(bytes:ByteArray):String = withContext(Dispatchers.IO) {
+        require(bytes.size in 1..3*1024*1024)
+        val temp=File.createTempFile("page-reviewed-", ".jpg",context.cacheDir)
+        try {
+            FileOutputStream(temp).use{out->out.write(bytes);out.fd.sync()}
+            importFrom(Uri.fromFile(temp))
+        } finally {temp.delete()}
+    }
+
     suspend fun prune(keep: Set<String>) = withContext(Dispatchers.IO) {
         val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
         synchronized(this@EvidenceStore) {
