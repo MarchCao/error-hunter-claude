@@ -207,8 +207,9 @@ class UploadReviewDeviceTest {
             compose.onNodeWithTag("evidence_gallery").performScrollTo().performClick()
             waitEnabled("entry_analyze")
             compose.onNodeWithTag("entry_analyze").performScrollTo().performClick()
-            waitEnabled("upload_review_0")
-            compose.onNodeWithTag("upload_consent").assertIsNotEnabled()
+            waitEnabled("upload_send")
+            compose.onNodeWithTag("upload_consent").assertDoesNotExist()
+            assertEquals(0,server.requestCount)
             compose.onNodeWithTag("upload_cancel").performClick()
             assertEquals(0,server.requestCount)
         } finally {
