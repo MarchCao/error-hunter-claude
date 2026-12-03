@@ -42,6 +42,7 @@ internal fun UploadReviewDialog(
     recentCheck: suspend (List<ByteArray>) -> Boolean = { false },
     pageMode:Boolean=false,
     initialRotation:Int=0,
+    familyAuthorized:Boolean=false,
 ) {
     require(paths.size in 1..2 && paths.distinct().size == paths.size)
     var crops by remember(paths) { mutableStateOf(paths.associateWith { UploadCrop(rotation=initialRotation) }) }
@@ -90,10 +91,16 @@ internal fun UploadReviewDialog(
     // Compose/renderer owns the displayed bitmap lifetime. Never recycle a bitmap
     // while a draw can still reference it. Only one active preview is retained.
     val ready = active != null && preview != null && !failure
+    // A saved, explicitly approved family proxy replaces the repeated guardian
+    // checkbox. Still preview the exact image(s) and require an explicit send.
+    LaunchedEffect(active, ready, familyAuthorized) {
+        if (familyAuthorized && ready && active != null) reviewed = reviewed + (path to active)
+    }
     val allReviewed = paths.all { p ->
         val item = prepared[p]
         item != null && item.spec.crop == crops.getValue(p) && reviewed[p] === item
     }
+    val consentOk = familyAuthorized || agree
     val sizeOk = prepared.values.sumOf { it.jpeg.size.toLong() } <= 5L * 1024 * 1024
     // Bind the duplicate check and second confirmation to the exact reviewed byte instances.
     val approved = paths.mapNotNull { reviewed[it] }
@@ -146,7 +153,7 @@ internal fun UploadReviewDialog(
                     Text("核对上传图片", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Text("${index + 1}/${paths.size}")
                 }
-                Text(if(pageMode)"只发送核对后的整页 JPEG，最多识别6个候选错题。请放大检查并裁掉姓名、学校等个人信息。可能收费，不会自动重试。" else "只发送本页实际 JPEG 副本。请放大检查姓名、学校等画面信息，必要时裁剪。一次分析一道题。")
+                Text(if(familyAuthorized) "仅上传当前预览副本；可裁剪姓名等信息。AI可能收费。" else if(pageMode)"只发送核对后的整页 JPEG，最多识别6个候选错题。请放大检查并裁掉姓名、学校等个人信息。可能收费，不会自动重试。" else "只发送本页实际 JPEG 副本。请放大检查姓名、学校等画面信息，必要时裁剪。一次分析一道题。")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     paths.forEachIndexed { i, p ->
                         FilterChip(selected = index == i, enabled = !dragging && !submitted,
@@ -210,17 +217,17 @@ internal fun UploadReviewDialog(
                             }
                     }
                 }
-                Button(enabled = ready && !submitted && !dragging, onClick = {
+                if (!familyAuthorized || index + 1 < paths.size) Button(enabled = ready && !submitted && !dragging, onClick = {
                     val item = prepared[path]
                     if (item != null && item.spec.crop == crops.getValue(path) && preview != null && !dragging && !failure) {
                         reviewed = reviewed + (path to item)
                         if (index + 1 < paths.size) select(index + 1)
                     }
                 }, modifier = Modifier.fillMaxWidth().testTag("upload_review_$index")) {
-                    Text(if (reviewed[path] === active && ready) "本图已核对，可继续检查" else "本图已核对，无个人信息")
+                    Text(if(familyAuthorized) "下一张" else if (reviewed[path] === active && ready) "本图已核对，可继续检查" else "本图已核对，无个人信息")
                 }
                 if (!sizeOk) Text("两张图合计超过5MB，请裁剪后再发送。", color = MaterialTheme.colorScheme.error)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!familyAuthorized) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = agree, enabled = ready && allReviewed && sizeOk && !submitted && !dragging,
                         onCheckedChange = { agree = it; if (!it) repeatAgree = false }, modifier = Modifier.testTag("upload_consent"))
                     Text("我是监护人，同意本次发送并了解供应商政策与费用。")
@@ -233,22 +240,22 @@ internal fun UploadReviewDialog(
                 }
                 if (allReviewed && recent == true) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = repeatAgree, enabled = agree && !submitted && !dragging,
+                        Checkbox(checked = repeatAgree, enabled = consentOk && !submitted && !dragging,
                             onCheckedChange = { repeatAgree = it }, modifier = Modifier.testTag("upload_repeat_consent"))
                         Text("同一图片10分钟内已尝试发送，可能再次计费。我确认重新分析。")
                     }
                 }
-                Button(enabled = ready && allReviewed && sizeOk && agree && !submitted && !dragging &&
+                Button(enabled = ready && allReviewed && sizeOk && consentOk && !submitted && !dragging &&
                     (recent == false || (recent == true && repeatAgree)), onClick = {
                     val snapshot = paths.mapNotNull { prepared[it] }
-                    if (!submitted && agree && !dragging && !failure && preview != null && snapshot.size == paths.size &&
+                    if (!submitted && consentOk && !dragging && !failure && preview != null && snapshot.size == paths.size &&
                         (recent == false || (recent == true && repeatAgree)) && snapshot == approved &&
                         snapshot.sumOf { it.jpeg.size.toLong() } <= 5L * 1024 * 1024 &&
                         snapshot.all { it.spec.crop == crops.getValue(it.spec.path) && reviewed[it.spec.path] === it }) {
                         submitted = true
                         onSend(paths.toList(), snapshot.map { it.jpeg.copyOf() }, recent == true && repeatAgree)
                     }
-                }, modifier = Modifier.fillMaxWidth().testTag("upload_send")) { Text("确认发送") }
+                }, modifier = Modifier.fillMaxWidth().testTag("upload_send")) { Text(if(familyAuthorized) "开始AI分析" else "确认发送") }
             }
         }
     }
