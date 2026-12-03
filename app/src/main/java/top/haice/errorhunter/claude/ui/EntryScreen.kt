@@ -318,10 +318,11 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         // Closing/replacing the draft cannot leave a valid consent for an old image.
         if (paths == originalPaths.toList() && configured && !locked) {
             UploadReviewDialog(container.originals, paths, onDismiss = { sendPaths = null },
-                onSend = { approvedPaths, copies ->
+                recentCheck = { copies -> container.recentAnalysis.wasRecentlySent(copies) },
+                onSend = { approvedPaths, copies, repeatApproved ->
                     sendPaths = null
                     if (approvedPaths == originalPaths.toList() && configured && !locked) {
-                        vm.analyze(container, approvedPaths, copies)
+                        vm.analyze(container, approvedPaths, copies, repeatApproved)
                     } else vm.reportNotSent()
                 })
         } else {

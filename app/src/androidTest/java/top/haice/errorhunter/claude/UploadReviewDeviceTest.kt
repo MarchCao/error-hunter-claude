@@ -48,7 +48,8 @@ class UploadReviewDeviceTest {
         var calls = 0
         var sent: List<ByteArray>? = null
         compose.setContent {
-            UploadReviewDialog(store, paths, onDismiss = {}, onSend = { ids, bytes ->
+            UploadReviewDialog(store, paths, onDismiss = {}, onSend = { ids, bytes, repeated ->
+                assertFalse(repeated)
                 assertEquals(paths, ids); calls++; sent = bytes
             })
         }
@@ -62,7 +63,8 @@ class UploadReviewDeviceTest {
         compose.onNodeWithTag("upload_send").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(0, calls) }
         compose.onNodeWithTag("upload_consent").performClick()
-        compose.onNodeWithTag("upload_send").assertIsEnabled().performClick()
+        waitEnabled("upload_send")
+        compose.onNodeWithTag("upload_send").performClick()
         compose.runOnIdle {
             assertEquals(1, calls)
             expected.zip(checkNotNull(sent)).forEach { (a, b) -> assertArrayEquals(a, b) }
@@ -75,14 +77,14 @@ class UploadReviewDeviceTest {
         val expected = runBlocking { store.uploadCopy(path, UploadCrop(rotation = 90)) }
         var sent: ByteArray? = null
         compose.setContent {
-            UploadReviewDialog(store, listOf(path), onDismiss = {}, onSend = { _, bytes -> sent = bytes.single() })
+            UploadReviewDialog(store, listOf(path), onDismiss = {}, onSend = { _, bytes, _ -> sent = bytes.single() })
         }
         waitEnabled("upload_review_0")
         compose.onNodeWithTag("upload_zoom_0").performClick()
         compose.onNodeWithTag("upload_review_0").performClick()
         waitEnabled("upload_consent")
         compose.onNodeWithTag("upload_consent").performClick()
-        compose.onNodeWithTag("upload_send").assertIsEnabled()
+        waitEnabled("upload_send")
         compose.onNodeWithTag("upload_edit_0").performClick()
         compose.onNodeWithTag("upload_rotate_0").performScrollTo().performClick()
         compose.onNodeWithTag("upload_send").assertIsNotEnabled()
@@ -90,6 +92,7 @@ class UploadReviewDeviceTest {
         compose.onNodeWithTag("upload_review_0").performClick()
         waitEnabled("upload_consent")
         compose.onNodeWithTag("upload_consent").assertIsOff().performClick()
+        waitEnabled("upload_send")
         compose.onNodeWithTag("upload_send").performClick()
         compose.runOnIdle {
             val bytes = checkNotNull(sent)
@@ -105,7 +108,7 @@ class UploadReviewDeviceTest {
         var sends = 0
         compose.setContent {
             if (open.value) UploadReviewDialog(store, listOf(missing),
-                onDismiss = { open.value = false }, onSend = { _, _ -> sends++ })
+                onDismiss = { open.value = false }, onSend = { _, _, _ -> sends++ })
         }
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("upload_retry").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("upload_consent").assertIsNotEnabled()
@@ -170,6 +173,25 @@ class UploadReviewDeviceTest {
             input.delete()
             server.shutdown()
         }
+    }
+
+    @Test fun repeatedExactImageNeedsSecondConsentAndSendsOnlyOnce() {
+        val path = photo(Color.MAGENTA)
+        var calls = 0
+        compose.setContent {
+            UploadReviewDialog(store, listOf(path), onDismiss = {}, recentCheck = { true },
+                onSend = { _, _, repeat -> assertTrue(repeat); calls++ })
+        }
+        waitEnabled("upload_review_0")
+        compose.onNodeWithTag("upload_review_0").performClick()
+        compose.onNodeWithTag("upload_consent").performClick()
+        waitEnabled("upload_repeat_consent")
+        compose.onNodeWithTag("upload_send").assertIsNotEnabled()
+        compose.onNodeWithTag("upload_repeat_consent").performClick()
+        waitEnabled("upload_send")
+        compose.onNodeWithTag("upload_send").performClick()
+        compose.onNodeWithTag("upload_send").assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(1,calls) }
     }
 
 }

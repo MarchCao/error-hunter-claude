@@ -38,7 +38,8 @@ internal fun UploadReviewDialog(
     store: EvidenceStore,
     paths: List<String>,
     onDismiss: () -> Unit,
-    onSend: (List<String>, List<ByteArray>) -> Unit,
+    onSend: (List<String>, List<ByteArray>, Boolean) -> Unit,
+    recentCheck: suspend (List<ByteArray>) -> Boolean = { false },
 ) {
     require(paths.size in 1..2 && paths.distinct().size == paths.size)
     var crops by remember(paths) { mutableStateOf(paths.associateWith { UploadCrop() }) }
@@ -91,8 +92,28 @@ internal fun UploadReviewDialog(
         item != null && item.spec.crop == crops.getValue(p) && reviewed[p] === item
     }
     val sizeOk = prepared.values.sumOf { it.jpeg.size.toLong() } <= 5L * 1024 * 1024
+    // Bind the duplicate check and second confirmation to the exact reviewed byte instances.
+    val approved = paths.mapNotNull { reviewed[it] }
+    var recent by remember(approved, allReviewed, sizeOk) { mutableStateOf<Boolean?>(null) }
+    var recentError by remember(approved, allReviewed, sizeOk) { mutableStateOf(false) }
+    var repeatAgree by remember(approved, allReviewed, sizeOk) { mutableStateOf(false) }
+    var checkRetry by remember(approved) { mutableIntStateOf(0) }
+    LaunchedEffect(approved, allReviewed, sizeOk, checkRetry) {
+        if (!allReviewed || !sizeOk) return@LaunchedEffect
+        recent = null
+        recentError = false
+        repeatAgree = false
+        try {
+            val result = recentCheck(approved.map { it.jpeg })
+            currentCoroutineContext().ensureActive()
+            recent = result
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { recentError = true }
+    }
     fun invalidate(p: String) {
         agree = false
+        repeatAgree = false
+        recent = null
         reviewed = reviewed - p
         prepared = prepared - p
     }
@@ -183,16 +204,31 @@ internal fun UploadReviewDialog(
                 if (!sizeOk) Text("两张图合计超过5MB，请裁剪后再发送。", color = MaterialTheme.colorScheme.error)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = agree, enabled = ready && allReviewed && sizeOk && !submitted && !dragging,
-                        onCheckedChange = { agree = it }, modifier = Modifier.testTag("upload_consent"))
+                        onCheckedChange = { agree = it; if (!it) repeatAgree = false }, modifier = Modifier.testTag("upload_consent"))
                     Text("我是监护人，同意本次发送并了解供应商政策与费用。")
                 }
-                Button(enabled = ready && allReviewed && sizeOk && agree && !submitted && !dragging, onClick = {
+                if (allReviewed && sizeOk && recent == null) {
+                    if (recentError) {
+                        Text("无法检查近期发送记录；暂不发送。", color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = { checkRetry++ }) { Text("重试检查") }
+                    } else Text("正在检查近期发送记录…")
+                }
+                if (allReviewed && recent == true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = repeatAgree, enabled = agree && !submitted && !dragging,
+                            onCheckedChange = { repeatAgree = it }, modifier = Modifier.testTag("upload_repeat_consent"))
+                        Text("同一图片10分钟内已尝试发送，可能再次计费。我确认重新分析。")
+                    }
+                }
+                Button(enabled = ready && allReviewed && sizeOk && agree && !submitted && !dragging &&
+                    (recent == false || (recent == true && repeatAgree)), onClick = {
                     val snapshot = paths.mapNotNull { prepared[it] }
                     if (!submitted && agree && !dragging && !failure && preview != null && snapshot.size == paths.size &&
+                        (recent == false || (recent == true && repeatAgree)) && snapshot == approved &&
                         snapshot.sumOf { it.jpeg.size.toLong() } <= 5L * 1024 * 1024 &&
                         snapshot.all { it.spec.crop == crops.getValue(it.spec.path) && reviewed[it.spec.path] === it }) {
                         submitted = true
-                        onSend(paths.toList(), snapshot.map { it.jpeg.copyOf() })
+                        onSend(paths.toList(), snapshot.map { it.jpeg.copyOf() }, recent == true && repeatAgree)
                     }
                 }, modifier = Modifier.fillMaxWidth().testTag("upload_send")) { Text("确认发送") }
             }
