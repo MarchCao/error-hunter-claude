@@ -245,9 +245,9 @@ class UploadReviewDeviceTest {
     @Test fun slowSmallDragStaysSelectedAndFullPageCanBeAppliedExplicitly() {
         val path=photo(Color.WHITE,1000,1600)
         var applied:UploadCrop?=null
-        var open by mutableStateOf(true)
+        val open=mutableStateOf(true)
         compose.setContent {
-            if(open) top.haice.errorhunter.claude.ui.RectangleCropDialog(store,path,UploadCrop(),onDismiss={},onApply={applied=it;open=false})
+            if(open.value) top.haice.errorhunter.claude.ui.RectangleCropDialog(store,path,UploadCrop(),onDismiss={},onApply={applied=it;open.value=false})
         }
         waitEnabled("rectangle_crop_apply")
         val canvas=compose.onNodeWithTag("rectangle_crop_canvas",useUnmergedTree=true)
@@ -265,7 +265,7 @@ class UploadReviewDeviceTest {
         compose.runOnIdle {
             val crop=checkNotNull(applied)
             assertTrue("small drag must not reset to whole page",crop.top>.1f&&crop.bottom>.3f)
-            applied=null;open=true
+            applied=null;open.value=true
         }
         waitEnabled("rectangle_crop_apply")
         compose.onNodeWithText("选整页").performClick()
