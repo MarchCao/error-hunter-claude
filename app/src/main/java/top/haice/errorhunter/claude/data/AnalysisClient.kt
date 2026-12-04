@@ -96,6 +96,26 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
         })
     }
 
+    /** Stable server error codes only; never expose arbitrary provider output or credentials. */
+    private fun rejectionDetails(reply:Reply,images:List<ByteArray>,operation:String):String {
+        val err=runCatching{JSONObject(reply.body).optJSONObject("error")}.getOrNull()
+        val code=err?.optString("code")?.takeIf{it.matches(Regex("[a-z_]{1,64}"))}
+        val hint=when(code){
+            "invalid_image_dimensions"->"图片尺寸或格式不符合要求"
+            "invalid_image","invalid_base64","image_metadata_present","invalid_image_role_or_mime"->"图片编码或格式校验失败"
+            "too_many_candidates","invalid_candidate"->"知识点请求参数不符合代理契约"
+            "invalid_request_id","bad_request_scope","missing_field","bad_type","invalid_request"->"请求参数校验失败"
+            "page_operation","page_single_image"->"整页请求参数错误"
+            else->"代理拒绝请求，原因尚未确认"
+        }
+        val sizes=images.joinToString(" / "){bytes->
+            val b=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,b)
+            "${b.outWidth}×${b.outHeight}px, ${bytes.size}B"
+        }
+        return "$operation · HTTP 400 · ${code?:"unknown"} · $hint；上传副本 $sizes；不自动重试"
+    }
+
     /** Diagnostic only: no images, no inference, no budget consumption. */
     suspend fun checkConnection(settings:ProxySettings):String {
         val base=ProxyAddress.normalize(settings.baseUrl,top.haice.errorhunter.claude.BuildConfig.DEBUG)
@@ -201,6 +221,7 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
             .header("Authorization", "Bearer " + settings.token)
             .post(body.toRequestBody("application/json".toMediaType())).build())
         if (reply.code != 200) error(when (reply.code) {
+            400 -> rejectionDetails(reply, images, "单题分析")
             401 -> "代理认证失败或设备未获授权，请在我的页面测试AI连接"
             403 -> "AI请求被访问控制拒绝（HTTP 403），请检查代理安全规则"
             404 -> "线上代理未提供此分析接口（HTTP 404）"
@@ -278,6 +299,7 @@ class AnalysisClient(private val recentGuard: RecentAnalysisGuard? = null) {
         guard.claim(listOf(exact),repeatApproved)
         val reply=request(Request.Builder().url("$base/v1/analyze-page").header("Authorization","Bearer "+settings.token)
             .post(body.toRequestBody("application/json".toMediaType())).build())
+        if(reply.code==400)error(rejectionDetails(reply,listOf(exact),"整页分析"))
         if(reply.code!=200)error("整页AI分析失败（HTTP ${reply.code}）；可能已产生费用，不会自动重试")
         return top.haice.errorhunter.claude.domain.PageAnalysisValidator.parse(reply.body,
             AnalysisContext(requestId,nodes.map{it.id}.toSet(),false),model,exact)
