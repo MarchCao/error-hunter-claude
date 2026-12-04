@@ -209,8 +209,8 @@ class EvidenceStore(private val context: Context) {
 data class UploadCrop(val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f,
     val rotation: Int = 0) {
     init {
-        require(listOf(left, top, right, bottom).all { it.isFinite() && it in 0f..0.95f })
-        require(left + right <= 0.950001f && top + bottom <= 0.950001f) { "裁剪区域过小" }
+        require(listOf(left, top, right, bottom).all { it.isFinite() && it in 0f..0.975f })
+        require(left + right <= 0.975001f && top + bottom <= 0.975001f) { "裁剪区域过小" }
         require(rotation in setOf(0, 90, 180, 270))
     }
 
@@ -222,7 +222,7 @@ data class UploadCrop(val left: Float = 0f, val top: Float = 0f, val right: Floa
             val t=minOf(y1,y2).coerceIn(0f,1f)
             val r=maxOf(x1,x2).coerceIn(0f,1f)
             val b=maxOf(y1,y2).coerceIn(0f,1f)
-            if(r-l<0.05f||b-t<0.05f)return null
+            if(r-l<0.025f||b-t<0.025f)return null
             return UploadCrop(l,t,1f-r,1f-b,rotation)
         }
     }
