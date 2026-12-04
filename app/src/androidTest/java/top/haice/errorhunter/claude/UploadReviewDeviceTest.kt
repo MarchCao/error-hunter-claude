@@ -242,6 +242,37 @@ class UploadReviewDeviceTest {
         compose.runOnIdle { assertEquals(1,calls) }
     }
 
+    @Test fun slowSmallDragStaysSelectedAndFullPageCanBeAppliedExplicitly() {
+        val path=photo(Color.WHITE,1000,1600)
+        var applied:UploadCrop?=null
+        var open by mutableStateOf(true)
+        compose.setContent {
+            if(open) top.haice.errorhunter.claude.ui.RectangleCropDialog(store,path,UploadCrop(),onDismiss={},onApply={applied=it;open=false})
+        }
+        waitEnabled("rectangle_crop_apply")
+        val canvas=compose.onNodeWithTag("rectangle_crop_canvas",useUnmergedTree=true)
+        canvas.performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width*.25f,height*.30f))
+            advanceEventTime(300)
+            moveTo(androidx.compose.ui.geometry.Offset(width*.26f,height*.31f))
+            advanceEventTime(300)
+            moveTo(androidx.compose.ui.geometry.Offset(width*.67f,height*.45f))
+            advanceEventTime(300)
+            up()
+        }
+        waitEnabled("rectangle_crop_apply")
+        compose.onNodeWithTag("rectangle_crop_apply",useUnmergedTree=true).performClick()
+        compose.runOnIdle {
+            val crop=checkNotNull(applied)
+            assertTrue("small drag must not reset to whole page",crop.top>.1f&&crop.bottom>.3f)
+            applied=null;open=true
+        }
+        waitEnabled("rectangle_crop_apply")
+        compose.onNodeWithText("选整页").performClick()
+        compose.onNodeWithTag("rectangle_crop_apply",useUnmergedTree=true).performClick()
+        compose.runOnIdle{assertEquals(UploadCrop(),applied)}
+    }
+
     @Test fun rectangleCanSelectPageEdgeAndRequiresFreshConsent() {
         val path=photo(Color.CYAN,1000,1600)
         val edge=checkNotNull(UploadCrop.fromRectangle(.02f,.75f,.45f,.95f,0))
