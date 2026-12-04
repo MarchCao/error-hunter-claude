@@ -166,6 +166,26 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code,409)
         self.assertEqual(self.calls,1)
 
+    async def test_narrow_jpeg_and_page_correct_candidate_filter(self):
+        req=request()|{"operation":"page_analysis"}
+        b=io.BytesIO();Image.new("RGB",(128,1400),"white").save(b,"JPEG")
+        req["images"][0]["base64"]=base64.b64encode(b.getvalue()).decode()
+        async def synthetic(cfg,req):
+            self.calls+=1
+            d=fixture();a=json.loads(d["choices"][0]["message"]["content"])
+            d["choices"][0]["message"]["content"]=json.dumps({"items":[
+                {"box":[50,100,950,130],"analysis":a},
+                {"box":[50,300,950,330],"analysis":a|{"original_answer":"3","observed_error":"无错误"}},
+                {"box":[50,500,950,530],"analysis":a|{"original_answer":"3","observed_error":"原计算过程有错误后订正"}}
+            ],"more_possible":False},ensure_ascii=False)
+            return d
+        code,data=await process(json.dumps(req).encode(),False,self.c,self.b,synthetic,is_page=True)
+        self.assertEqual(code,200)
+        self.assertEqual(self.calls,1)
+        self.assertEqual([x["index"] for x in data["page"]["items"]],[0,2])
+        self.assertEqual(data["page"]["rejected"],[{"index":1,"rule":"page_no_wrong_evidence"}])
+        self.assertTrue(data["page"]["more_possible"])
+
     async def test_page_bad_request_never_calls_provider(self):
         for req in [request(),request()|{"operation":"page_analysis","images":request()["images"]*2}]:
             code,_=await process(json.dumps(req).encode(),False,self.c,self.b,self.provider,is_page=True)
