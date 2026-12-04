@@ -1,0 +1,58 @@
+name: C3 page Worker deployment preflight (no credentials)
+on:
+  push:
+    branches: ['review/c3-page-ai-20261204']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: cloud-ai
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2e42e0f0dabf144d4f58d7f4502bb073f2a0cab0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'Pillow>=11.3,<13'
+      - run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - run: python -m compileall -q src
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloud-ai
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2e42e0f0dabf144d4f58d7f4502bb073f2a0cab0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.13
+      - run: uv run --python 3.13 pywrangler deploy --dry-run
+  live-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read actual public health and anonymous route responses
+        shell: python
+        run: |
+          import json,urllib.request,urllib.error
+          base="https://ai.haicechina.com"
+          for path in ("/health","/v1/analyze","/v1/analyze-page"):
+              req=urllib.request.Request(base+path,data=None if path=="/health" else b"{}",headers={"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r: status,raw=r.status,r.read(8192)
+              except urllib.error.HTTPError as e: status,raw=e.code,e.read(8192)
+              obj=json.loads(raw)
+              print(path,status,{k:obj.get(k) for k in ("runtime_revision","status","page_analysis_enabled","upstream_check") if k in obj},"code",obj.get("error",{}).get("code"))
+              assert status in ((200,) if path=="/health" else (401,404))
