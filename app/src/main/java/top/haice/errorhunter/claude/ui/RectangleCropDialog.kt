@@ -4,7 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -91,11 +92,30 @@ internal fun RectangleCropContent(store:EvidenceStore,path:String,initial:Upload
                                 fun normalized(p:Offset)=Offset(((p.x-ox)/iw).coerceIn(0f,1f),((p.y-oy)/ih).coerceIn(0f,1f))
                                 Image(b.asImageBitmap(),contentDescription="完整原图",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
                                 Canvas(Modifier.fillMaxSize().testTag("rectangle_crop_canvas").semantics { contentDescription="拖动框选区域" }.pointerInput(b,w,h) {
-                                    detectDragGestures(onDragStart={p->
-                                        start=normalized(p);end=start;dragging=true
-                                    },onDragEnd={dragging=false},onDragCancel={dragging=false;start=Offset(initial.left,initial.top);end=Offset(1f-initial.right,1f-initial.bottom)}) { change,_ ->
-                                        end=normalized(change.position)
-                                        change.consume()
+                                    awaitEachGesture {
+                                        val down=awaitFirstDown(requireUnconsumed=false)
+                                        // Use the actual down point, not the touch-slop crossing point.
+                                        // A cancellation keeps the last valid rectangle for explicit apply.
+                                        val oldStart=start
+                                        val oldEnd=end
+                                        start=normalized(down.position)
+                                        end=start
+                                        dragging=true
+                                        down.consume()
+                                        try {
+                                            while(true) {
+                                                val event=awaitPointerEvent()
+                                                val change=event.changes.firstOrNull{it.id==down.id}?:break
+                                                end=normalized(change.position)
+                                                change.consume()
+                                                if(!change.pressed)break
+                                            }
+                                        } finally {
+                                            dragging=false
+                                            if(UploadCrop.fromRectangle(start.x,start.y,end.x,end.y,initial.rotation)==null) {
+                                                start=oldStart;end=oldEnd
+                                            }
+                                        }
                                     }
                                 }) {
                                     val left=ox+minOf(start.x,end.x)*iw
@@ -117,10 +137,16 @@ internal fun RectangleCropContent(store:EvidenceStore,path:String,initial:Upload
                         }
                     }
                 }
-                if(selected==null)Text("框选区域太小，请重新拖框。",color=MaterialTheme.colorScheme.error)
+                // Reserve the same space throughout a drag. Otherwise the image bounds
+                // change when the rectangle is temporarily too small and restart pointerInput.
+                Box(Modifier.fillMaxWidth().height(28.dp),contentAlignment=Alignment.CenterStart) {
+                    Text(if(dragging)"拖动中，松手后可确认或重新框选" else if(selected==null)"区域太小，请重新拖框" else "已选区域，确认后才生效",
+                        style=MaterialTheme.typography.bodySmall,maxLines=1,
+                        color=if(selected==null&&!dragging)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                     TextButton(onClick=onDismiss){Text("取消")}
-                    TextButton(enabled=!dragging,onClick={start=Offset.Zero;end=Offset(1f,1f)}){Text("重置")}
+                    TextButton(enabled=!dragging,onClick={start=Offset.Zero;end=Offset(1f,1f)}){Text("选整页")}
                     Button(enabled=bitmap!=null&&!dragging&&selected!=null,onClick={selected?.let(onApply)},
                         modifier=Modifier.testTag("rectangle_crop_apply")){Text("应用框选")}
                 }
