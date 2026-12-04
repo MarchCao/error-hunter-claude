@@ -187,7 +187,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
         SectionCard(title = "千问 AI 分析") {
             if (!configured) Text("AI未配置。可继续手工录入；在「我的」设置真实代理后使用。")
             else if (originalPaths.isEmpty()) Text("先拍照或从相册选图。")
-            else Text("已选择 ${originalPaths.size} 张原图。点击分析后预览上传副本，可选旋转或裁剪。")
+            else Text("单题分析：请框选一道题，包含题干和原作答。整张试卷请使用首页「整页试卷」。",style=MaterialTheme.typography.bodyMedium)
             if (ui.analyzing) {
                 CircularProgressIndicator()
                 var elapsed by remember { mutableStateOf(0) }
@@ -214,7 +214,9 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
                     if (!ai.observedError.isNullOrBlank() && note.trim()!=ai.observedError.trim()) add("错点描述")
                 }
                 var details by remember(envelope.requestId) { mutableStateOf(false) }
-                Text("AI建议已返回，请核对下方当前入库内容。")
+                Text("AI建议已返回，请核对下方当前入库内容。",color=MaterialTheme.colorScheme.primary)
+                if(!ai.correctAnswer.isNullOrBlank()&&!ai.originalAnswer.isNullOrBlank()&&ai.correctAnswer.trim()==ai.originalAnswer.trim())
+                    Text("AI识别的原答案与正确答案一致，可能不是错题，或订正被误认作原作答。请检查原图，不需要收录时可放弃草稿。",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
                 if (disagreements.isNotEmpty()) Text("当前表单与AI建议不同："+disagreements.joinToString("、")+"。以家长核对后的表单为准。",
                     color=MaterialTheme.colorScheme.error,modifier=Modifier.testTag("entry_ai_conflict"))
                 if (ai.lowConfidence) Text("识别置信度较低或未知，请特别核对", color = MaterialTheme.colorScheme.error)
@@ -322,14 +324,14 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             color = if (ui.saveState == SaveState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("entry_save_status"),
         )
-        if (ui.draftId != null && ui.status != QuestionStatus.NEED_CONFIRM && ui.blockers.isNotEmpty()) {
+        if (ui.draftId != null && ui.status != QuestionStatus.NEED_CONFIRM && ui.blockers.size > 1) {
             Text(
                 "还差：" + ui.blockers.joinToString("；"),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("entry_blockers"),
             )
         }
-        ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("entry_message")) }
+        ui.message?.let { Text(it, color = if(it.startsWith("AI建议已返回")) androidx.compose.ui.graphics.Color(0xff24754d) else MaterialTheme.colorScheme.error, modifier = Modifier.testTag("entry_message")) }
         if (ui.draftId != null) {
             TextButton(onClick = { discardOpen = true }, enabled = !locked, modifier = Modifier.fillMaxWidth().testTag("entry_discard")) {
                 Text("放弃这份草稿")
