@@ -153,7 +153,7 @@ internal fun UploadReviewDialog(
                     Text("核对上传图片", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Text("${index + 1}/${paths.size}")
                 }
-                Text(if(familyAuthorized) "仅上传当前预览副本；可裁剪姓名等信息。AI可能收费。" else if(pageMode)"只发送核对后的整页 JPEG，最多识别6个候选错题。请放大检查并裁掉姓名、学校等个人信息。可能收费，不会自动重试。" else "只发送本页实际 JPEG 副本。请放大检查姓名、学校等画面信息，必要时裁剪。一次分析一道题。")
+                Text(if(familyAuthorized) (if(pageMode)"仅上传整页预览；AI只找候选错题，需核对。可能收费。" else "仅上传当前单题预览；请裁掉其他题目和个人信息。AI可能收费。") else if(pageMode)"只发送核对后的整页 JPEG，最多识别6个候选错题。请放大检查并裁掉姓名、学校等个人信息。可能收费，不会自动重试。" else "只发送本页实际 JPEG 副本。请放大检查姓名、学校等画面信息，必要时裁剪。一次分析一道题。")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     paths.forEachIndexed { i, p ->
                         FilterChip(selected = index == i, enabled = !dragging && !submitted,
@@ -175,6 +175,12 @@ internal fun UploadReviewDialog(
                     } else {
                         CircularProgressIndicator()
                     }
+                }
+                preview?.let { b ->
+                    Text("上传副本 ${b.width}×${b.height}px · ${active?.jpeg?.size?.let{(it+1023)/1024}?:0} KB",
+                        style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(maxOf(b.width,b.height)>minOf(b.width,b.height)*8L)
+                        Text("图片较细长，请确认方向及题干完整；可旋转或重新框选。",style=MaterialTheme.typography.bodySmall)
                 }
                 Column(Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState())) {
                     TextButton(enabled = !submitted, onClick = { if (!dragging) expanded = !expanded },
