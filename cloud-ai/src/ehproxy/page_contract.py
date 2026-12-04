@@ -36,7 +36,7 @@ def box(value):
     values=array(value)
     if len(values)!=4: raise ContractError("page_box")
     l,t,r,b=map(integer,values)
-    if not (0<=l<r<=1000 and 0<=t<b<=1000 and r-l>=50 and b-t>=50
+    if not (0<=l<r<=1000 and 0<=t<b<=1000 and r-l>=25 and b-t>=25
             and (r-l)*(b-t)<=850000):
         raise ContractError("page_box")
     return [l,t,r,b]
@@ -63,6 +63,13 @@ def validate_page_result(raw,envelope,allowed):
             single=crosscheck_arithmetic(single)
             # Guard post-adaptation output too; no shared per-item billing metadata.
             checked=validate_response(single,envelope["request_id"],allowed)["analysis"]
+            original,correct=checked["original_answer"],checked["correct_answer"]
+            observation=(checked["observed_error"] or "").strip()
+            # Keep a matching final answer if there is independent error evidence,
+            # but never offer a candidate explicitly reported as correct without it.
+            no_error=not observation or observation.startswith(("无错误","没有错误","答案正确"))
+            if isinstance(original,str) and isinstance(correct,str) and original.strip() and original.strip()==correct.strip() and no_error:
+                raise ContractError("page_no_wrong_evidence")
             if len(checked["warnings"])>32: raise ContractError("page_warnings")
             accepted.append({"index":index,"box":bounds,"analysis":checked})
         except (ContractError,ValueError,TypeError,OverflowError,RecursionError) as e:
