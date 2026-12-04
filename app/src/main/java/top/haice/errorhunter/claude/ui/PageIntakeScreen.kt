@@ -54,6 +54,7 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
     var pageEnabled by remember{mutableStateOf(false)}
     var checkDone by remember{mutableStateOf(false)}
     LaunchedEffect(container,page) {
+        pageEnabled=false;checkDone=false
         if(page!=null) {
             try { val settings=container.proxySettings.load();pageEnabled=settings!=null&&container.analysisClient.pageAvailable(settings) }
             catch(e:CancellationException){throw e}
