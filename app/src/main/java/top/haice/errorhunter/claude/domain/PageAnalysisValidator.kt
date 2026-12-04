@@ -7,7 +7,7 @@ import java.security.MessageDigest
 data class PageBox(val left:Int,val top:Int,val right:Int,val bottom:Int) {
     init {
         require(left in 0..1000 && top in 0..1000 && right in 0..1000 && bottom in 0..1000)
-        require(right-left>=50 && bottom-top>=50 && (right-left)*(bottom-top)<=850000)
+        require(right-left>=25 && bottom-top>=25 && (right-left)*(bottom-top)<=850000)
     }
     fun overlaps(other:PageBox):Boolean {
         val area=(minOf(right,other.right)-maxOf(left,other.left)).coerceAtLeast(0)*
@@ -95,6 +95,12 @@ object PageAnalysisValidator {
                 }
                 val analysis=(v as AnalysisValidation.Valid).envelope.analysis
                 if(analysis.stemText.isBlank()||analysis.warnings.size>32){bad.add(PageRejection(index,"invalid_item"));continue}
+                val original=analysis.originalAnswer?.trim()
+                val observation=analysis.observedError.orEmpty().trim()
+                if(!original.isNullOrBlank()&&original==analysis.correctAnswer?.trim()&&
+                    (observation.isBlank()||listOf("无错误","没有错误","答案正确").any{observation.startsWith(it)})){
+                    bad.add(PageRejection(index,"page_no_wrong_evidence"));continue
+                }
                 accepted.add(PageCandidate(index,box,analysis))
                 envelopes[index]=JsonObject(single.filterKeys{it in setOf("schema_version","request_id","source","provider","model","prompt_version","usage","analysis")})
             }catch(_:IllegalArgumentException){bad.add(PageRejection(index,"invalid_item"))}
