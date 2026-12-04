@@ -3,6 +3,13 @@ package top.haice.errorhunter.claude.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -65,22 +72,31 @@ fun HomeScreen(
 
         Text("数学 · 五年级${if (child.term == 1) "上册" else "下册"} · 苏教版知识体系", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("home_subject"))
 
-        // Keep the persisted count visible on compact screens without scrolling.
-        Text("已入库 $confirmedCount 道", style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.testTag("home_confirmed_count"))
-
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            if(onQuickCapture!=null) HomeTile("拍照录错题","home_camera",{onQuickCapture(true)},Modifier.weight(1f),true,"camera")
-            if(onPageIntake!=null) HomeTile("整页试卷 · 批量选题","home_page_intake",onPageIntake,Modifier.weight(1f),true,"page")
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            if(onQuickCapture!=null) HomeTile("拍照录错题","home_camera",{onQuickCapture(true)},Modifier.weight(1f),true,"camera","单题识别与诊断")
+            if(onPageIntake!=null) HomeTile("整页试卷","home_page_intake",onPageIntake,Modifier.weight(1f),true,"page","批量收集错题")
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-            if(onQuickCapture!=null) HomeTile("从相册录错题","home_gallery",{onQuickCapture(false)},Modifier.weight(1f),false,"gallery")
-            HomeTile("手工录入／编辑","home_add",onAdd,Modifier.weight(1f),false,"edit")
-            HomeTile("我的教材","home_textbooks",onTextbooks,Modifier.weight(1f),false,"book")
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+            if(onQuickCapture!=null) HomeTile("相册","home_gallery",{onQuickCapture(false)},Modifier.weight(1f),false,"gallery")
+            HomeTile("手工录入","home_add",onAdd,Modifier.weight(1f),false,"edit")
+            HomeTile("教材","home_textbooks",onTextbooks,Modifier.weight(1f),false,"book")
+            HomeTile("错题本","home_open_errorbook",onOpenErrorBook,Modifier.weight(1f),false,"list")
+            HomeTile("复习","home_student",onStudent,Modifier.weight(1f),false,"check")
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            HomeTile("打开错题本","home_open_errorbook",onOpenErrorBook,Modifier.weight(1f),false,"book")
-            HomeTile("进入学生模式","home_student",onStudent,Modifier.weight(1f),false,"check")
+        Text("学习概览",style=MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Surface(modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant){
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                    Text("$confirmedCount",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary)
+                    Text("已入库 $confirmedCount 道",style=MaterialTheme.typography.bodySmall,modifier=Modifier.testTag("home_confirmed_count"))
+                }
+            }
+            Surface(modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant){
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                    Text("${drafts.size}",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary)
+                    Text("待核对草稿",style=MaterialTheme.typography.bodySmall)
+                }
+            }
         }
 
         SectionCard(title = "未完成的草稿（${drafts.size}）") {
@@ -132,29 +148,58 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeTile(label:String,tag:String,onClick:()->Unit,modifier:Modifier,primary:Boolean,kind:String) {
-    val body:@Composable ()->Unit = {
-        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            if(kind=="camera"||kind=="gallery"){
-                val color=androidx.compose.material3.LocalContentColor.current
-                Canvas(Modifier.size(24.dp)){
-                    val stroke=Stroke(width=2.dp.toPx())
-                    if(kind=="camera"){
-                        drawRoundRect(color,Offset(size.width*.08f,size.height*.25f),Size(size.width*.84f,size.height*.62f),CornerRadius(3.dp.toPx()),style=stroke)
-                        drawCircle(color,size.width*.17f,Offset(size.width*.5f,size.height*.56f),style=stroke)
-                        drawLine(color,Offset(size.width*.32f,size.height*.25f),Offset(size.width*.4f,size.height*.12f),strokeWidth=2.dp.toPx())
-                        drawLine(color,Offset(size.width*.4f,size.height*.12f),Offset(size.width*.65f,size.height*.12f),strokeWidth=2.dp.toPx())
-                    }else{
-                        drawRoundRect(color,Offset(size.width*.08f,size.height*.08f),Size(size.width*.84f,size.height*.84f),CornerRadius(2.dp.toPx()),style=stroke)
-                        drawCircle(color,size.width*.09f,Offset(size.width*.68f,size.height*.32f))
-                        drawLine(color,Offset(size.width*.15f,size.height*.78f),Offset(size.width*.4f,size.height*.46f),strokeWidth=2.dp.toPx())
-                        drawLine(color,Offset(size.width*.4f,size.height*.46f),Offset(size.width*.8f,size.height*.78f),strokeWidth=2.dp.toPx())
-                    }
+private fun HomeTile(label:String,tag:String,onClick:()->Unit,modifier:Modifier,primary:Boolean,kind:String,subtitle:String="") {
+    val tileColor=if(kind=="page")Color(0xff087b82) else Color(0xff315ac8)
+    if(primary){
+        Surface(modifier=modifier.heightIn(min=100.dp).testTag(tag).clickable(role=Role.Button,onClick=onClick),
+            shape=RoundedCornerShape(16.dp),color=tileColor,contentColor=Color.White) {
+            Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                HomeGlyph(kind,Color.White,Modifier.size(30.dp))
+                Text(label,style=MaterialTheme.typography.titleSmall)
+                Text(subtitle,style=MaterialTheme.typography.labelSmall,color=Color.White.copy(alpha=.87f))
+            }
+        }
+    } else {
+        Column(modifier.heightIn(min=68.dp).testTag(tag).clickable(role=Role.Button,onClick=onClick).padding(vertical=5.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+            val color=when(kind){"gallery"->Color(0xff376ac3);"edit"->Color(0xffb46421);"book"->Color(0xff087b82);"check"->Color(0xff6949a4);else->Color(0xff315ac8)}
+            Surface(shape=RoundedCornerShape(12.dp),color=color.copy(alpha=.12f)){
+                Box(Modifier.size(40.dp),contentAlignment=Alignment.Center){
+                    HomeGlyph(kind,color,Modifier.size(24.dp))
                 }
-            } else Icon(when(kind){"edit"->Icons.Filled.Edit;"check"->Icons.Filled.Check;else->Icons.Filled.List},contentDescription=null,modifier=Modifier.size(24.dp))
-            Text(label,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            Text(label,style=MaterialTheme.typography.labelSmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
-    if(primary) Button(onClick=onClick,modifier=modifier.testTag(tag),contentPadding=androidx.compose.foundation.layout.PaddingValues(8.dp)){body()}
-    else OutlinedButton(onClick=onClick,modifier=modifier.testTag(tag),contentPadding=androidx.compose.foundation.layout.PaddingValues(5.dp)){body()}
+}
+
+@Composable
+private fun HomeGlyph(kind:String,color:Color,modifier:Modifier){
+    if(kind in setOf("edit","check","list")){
+        Icon(when(kind){"edit"->Icons.Filled.Edit;"check"->Icons.Filled.Check;else->Icons.Filled.List},contentDescription=null,modifier=modifier,tint=color)
+    }else Canvas(modifier){
+        val stroke=Stroke(width=2.dp.toPx())
+        fun at(x:Float,y:Float)=Offset(size.width*x,size.height*y)
+        fun line(x:Float,y:Float,x2:Float,y2:Float)=drawLine(color,at(x,y),at(x2,y2),strokeWidth=2.dp.toPx())
+        when(kind){
+            "camera"->{
+                drawRoundRect(color,at(.08f,.25f),Size(size.width*.84f,size.height*.62f),CornerRadius(3.dp.toPx()),style=stroke)
+                drawCircle(color,size.width*.17f,at(.5f,.56f),style=stroke)
+                line(.32f,.25f,.4f,.12f);line(.4f,.12f,.65f,.12f);line(.65f,.12f,.73f,.25f)
+            }
+            "gallery"->{
+                drawRoundRect(color,at(.08f,.08f),Size(size.width*.84f,size.height*.84f),CornerRadius(2.dp.toPx()),style=stroke)
+                drawCircle(color,size.width*.09f,at(.68f,.32f));line(.15f,.78f,.4f,.46f);line(.4f,.46f,.8f,.78f)
+            }
+            "book"->{
+                drawRoundRect(color,at(.08f,.1f),Size(size.width*.84f,size.height*.8f),CornerRadius(2.dp.toPx()),style=stroke)
+                line(.5f,.1f,.5f,.9f);line(.19f,.35f,.37f,.35f);line(.63f,.35f,.81f,.35f)
+            }
+            else->{
+                drawRoundRect(color,at(.16f,.07f),Size(size.width*.68f,size.height*.86f),CornerRadius(2.dp.toPx()),style=stroke)
+                line(.3f,.27f,.7f,.27f);line(.3f,.44f,.7f,.44f);line(.3f,.61f,.57f,.61f)
+                line(.55f,.75f,.64f,.84f);line(.64f,.84f,.81f,.65f)
+            }
+        }
+    }
 }
