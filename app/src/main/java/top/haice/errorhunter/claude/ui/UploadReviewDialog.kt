@@ -205,13 +205,13 @@ internal fun UploadReviewDialog(
                             .forEachIndexed { edge, (label, value) ->
                                 Text("裁$label ${(value * 100).toInt()}%")
                                 val opposite=when(edge){0->crop.right;1->crop.bottom;2->crop.left;else->crop.top}
-                                val max=(0.95f-opposite).coerceAtLeast(0.000001f)
+                                val max=(0.975f-opposite).coerceAtLeast(0.000001f)
                                 Slider(value = value.coerceAtMost(max), enabled = !submitted, valueRange = 0f..max,
                                     onValueChange = { v ->
                                         dragging = true
                                         val old = crops.getValue(path)
                                         val oppositeNow=when(edge){0->old.right;1->old.bottom;2->old.left;else->old.top}
-                                        val bounded=v.coerceIn(0f,(0.95f-oppositeNow).coerceAtLeast(0f))
+                                        val bounded=v.coerceIn(0f,(0.975f-oppositeNow).coerceAtLeast(0f))
                                         edit(when (edge) {
                                             0 -> old.copy(left = bounded)
                                             1 -> old.copy(top = bounded)
