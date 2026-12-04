@@ -112,6 +112,9 @@ PKGDOT="top.haice.errorhunter.claude"
 
 if [ "${EH_API24_ONLY:-0}" = 1 ]; then
   [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 24 ] || die "API24 专项运行在错误的系统版本"
+  if [ "${EH_LIVE_PROXY_CHECK:-0}" = 1 ]; then
+    run_suite api24-live-proxy "$PKGDOT.LiveProxyConnectivityTest" || die "API24线上代理通信失败"
+  fi
   run_suite api24-pin "$PKGDOT.C3DeviceTest#pinChangeAndDisableRequireOriginalAndNeverStorePlainText" || die "API24 PIN失败"
   run_suite api24-textbook "$PKGDOT.TextbookDeviceTest" || die "API24教材失败"
   run_suite api24-upload-review "$PKGDOT.UploadReviewDeviceTest" || die "API24上传确认失败"
@@ -139,6 +142,9 @@ fi
 # Continue independent suites even after one failure, but never mark the run green.
 FAILED_SUITES=()
 check_suite() { local label="$1"; shift; run_suite "$label" "$@" || FAILED_SUITES+=("$label"); }
+if [ "${EH_LIVE_PROXY_CHECK:-0}" = 1 ]; then
+  check_suite live-proxy "$PKGDOT.LiveProxyConnectivityTest"
+fi
 check_suite device-repository "$PKGDOT.data.ClosedLoopRepositoryTest,$PKGDOT.ui.EntryViewModelSaveFailureTest"
 check_suite device-e2e "$PKGDOT.ClosedLoopE2ETest"
 check_suite student-pdf "$PKGDOT.StudentPdfDeviceTest"
