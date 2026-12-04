@@ -324,7 +324,7 @@ private fun EntryForm(container: AppContainer, ui: EntryUiState, vm: EntryViewMo
             color = if (ui.saveState == SaveState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("entry_save_status"),
         )
-        if (ui.draftId != null && ui.status != QuestionStatus.NEED_CONFIRM && ui.blockers.size > 1) {
+        if (ui.draftId != null && ui.status != QuestionStatus.NEED_CONFIRM && ui.blockers.isNotEmpty()) {
             Text(
                 "还差：" + ui.blockers.joinToString("；"),
                 style = MaterialTheme.typography.bodySmall,
