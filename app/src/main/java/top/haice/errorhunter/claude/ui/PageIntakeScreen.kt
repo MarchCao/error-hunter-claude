@@ -106,7 +106,7 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
             TextButton(enabled=!busy,onClick={back()}){Text("返回")}
             Text("整页试卷录入",style=MaterialTheme.typography.titleLarge)
         }
-        Text("从相册选择一张试卷，框出其中的错题。只将选中区域保存为家长草稿；相册原图不修改。手动框选及红笔定位不调用AI。整页AI仅在代理明确开放时可选使用。")
+        Text("选择整页试卷 → AI找错题，或手动框出单题。原图保留。",style=MaterialTheme.typography.bodyMedium)
         OutlinedButton(enabled=!busy&&crops.isEmpty(),onClick={try{gallery.launch("image/*")}catch(_:Exception){message="无法打开相册"}},modifier=Modifier.fillMaxWidth().testTag("page_gallery")){
             Text(if(page==null)"选择整页照片" else "更换照片")
         }
@@ -118,8 +118,11 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
                 TextButton(enabled=!busy&&crops.isEmpty(),onClick={rotation=(rotation+90)%360;suggestions=emptyList()}){Text("旋转90°")}
             }
             if(crops.isEmpty()) Text("请先调整方向，再框选第一道题。")
-            if(pageEnabled&&crops.isEmpty()) OutlinedButton(enabled=!busy,onClick={uploadPage=true},modifier=Modifier.fillMaxWidth().testTag("page_ai_open")){Text("整页AI识别（可能收费）")}
-            else if(checkDone&&!pageEnabled)Text("整页AI暂未开放，可继续离线框选。",style=MaterialTheme.typography.bodySmall)
+            if(crops.isEmpty()) {
+                Button(enabled=!busy&&pageEnabled,onClick={uploadPage=true},modifier=Modifier.fillMaxWidth().testTag("page_ai_open")){Text("整页AI找错题")}
+                if(checkDone&&!pageEnabled)Text("线上代理暂不支持整页识别，请先手动框选。不要用单题分析替代整页识别。",style=MaterialTheme.typography.bodySmall)
+                if(!checkDone)Text("正在检查整页AI能力…",style=MaterialTheme.typography.bodySmall)
+            }
             TextButton(enabled=!busy&&crops.size<12,onClick={
                 busy=true;message=""
                 scope.launch {
@@ -191,7 +194,7 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
                     result=PreparedPageIntake.prepare(response)
                 }catch(e:CancellationException){throw e}
                 catch(_:OutOfMemoryError){message="内存不足，整页请求可能已计费；可手动框选，不自动重试"}
-                catch(_:Exception){message="整页分析未完成，可能已计费；可手动框选，不自动重试"}
+                catch(e:Exception){message=e.message?:"整页分析未完成，可能已计费；可手动框选，不自动重试"}
                 finally{busy=false}
             }
         })
@@ -199,7 +202,13 @@ internal fun PageIntakeScreen(container:AppContainer,child:ChildEntity,onBack:()
         RectangleCropDialog(store,source,if(index<0)suggestedEdit?:UploadCrop(rotation=rotation) else crops[index],
             onDismiss={editing=null;suggestedEdit=null},onApply={c->
                 val others=crops.filterIndexed{i,_->i!=index}
-                if(c.left+c.top+c.right+c.bottom<.03f)message="请选择单题区域，不能保存整个页面"
+                if(c.left+c.top+c.right+c.bottom<.03f){
+                    if(pageEnabled&&crops.isEmpty()) {
+                        rotation=c.rotation
+                        uploadPage=true
+                        message=""
+                    } else message=if(crops.isNotEmpty())"已有单题框选，请先保存或移除后再识别整页" else "整页已选中，但线上代理尚未开放整页AI。请手动框选单题，不能将整页作为一条错题入库。"
+                }
                 else if(c in others)message="已选过相同区域"
                 else {
                     crops=if(index<0)crops+c else crops.mapIndexed{i,old->if(i==index)c else old}
