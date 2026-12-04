@@ -136,6 +136,25 @@ class AiDeviceTest {
     }
 
     @Test
+    fun narrowImageHttp400ShowsSafeServerCodeAndActualJpegDimensions()=runBlocking {
+        val server=MockWebServer()
+        server.start()
+        try {
+            val settings=ProxySettings(server.url("/").toString().replace("localhost","127.0.0.1"),"b".repeat(64))
+            val health="""{"status":"ready","mock_mode":false,"key_configured":true,"real_analysis_enabled":true,"pricing_confirmed":true,"model":"qwen3-vl-plus"}"""
+            val bitmap=Bitmap.createBitmap(128,1400,Bitmap.Config.ARGB_8888)
+            val image=try{bitmap.eraseColor(android.graphics.Color.WHITE);java.io.ByteArrayOutputStream().use{out->check(bitmap.compress(Bitmap.CompressFormat.JPEG,85,out));out.toByteArray()}}finally{bitmap.recycle()}
+            server.enqueue(MockResponse().setBody(health))
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"code":"invalid_image","message":"DO_NOT_DISPLAY_UNTRUSTED_BODY"}}"""))
+            val result=runCatching{AnalysisClient().analyze(settings,UUID.randomUUID().toString(),KnowledgeAssets.loadMathGrade5(context),listOf(image))}
+            val message=result.exceptionOrNull()?.message.orEmpty()
+            assertTrue(message.contains("HTTP 400")&&message.contains("invalid_image")&&message.contains("128×1400px"))
+            assertFalse(message.contains("DO_NOT_DISPLAY_UNTRUSTED_BODY"))
+            assertEquals(2,server.requestCount)
+        }finally{server.shutdown()}
+    }
+
+    @Test
     fun interruptedHealthCheckReportsPhaseAndNeverSubmitsAiRequest()=runBlocking {
         val server=MockWebServer()
         server.start()
